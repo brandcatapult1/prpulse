@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { DataTable, RatingStars } from '../components/ui/DataKit.jsx';
 import { EmptyState, Toast, GlassTile } from '../components/ui/Primitives.jsx';
 import { Pill, formatDate, formatFee, formatStatus, statusTone } from '../lib/format.jsx';
+import { formatContactStatus } from '../lib/contactLifecycle.js';
 import { MODULES, CONTACT_PROFILE_TABS } from '../lib/modules.js';
 import { contactsApi, lookupApi } from '../lib/api.js';
 import { patchContact, fetchFeedback } from '../lib/persistence.js';
@@ -221,7 +222,7 @@ export function ContactProfilePage() {
             {manualTagLabels.map((t) => (
               <Pill key={t} tone="info">{t}</Pill>
             ))}
-            <Pill tone={statusTone(contact.status)}>{contact.status}</Pill>
+            <Pill tone={statusTone(contact.status)}>{formatContactStatus(contact.status)}</Pill>
           </div>
         </div>
         <p className="mt-3 text-2xs text-ink-tertiary">

@@ -6,6 +6,7 @@ import { AddContactDrawer } from '../components/contacts/AddContactDrawer.jsx';
 import { ContactBatchActionBar } from '../components/contacts/ContactBatchActionBar.jsx';
 import { ContactFilters } from '../components/contacts/ContactFilters.jsx';
 import { Pill, statusTone } from '../lib/format.jsx';
+import { formatContactStatus } from '../lib/contactLifecycle.js';
 import { SystemLabelPills } from '../components/contacts/SystemLabelPills.jsx';
 import { MODULES } from '../lib/modules.js';
 import { contactsApi, lookupApi } from '../lib/api.js';
@@ -193,7 +194,7 @@ export function ContactsPage() {
       label: 'Status',
       render: (r) => (
         <div className="flex gap-1">
-          <Pill tone={statusTone(r.status)}>{r.status}</Pill>
+          <Pill tone={statusTone(r.status)}>{formatContactStatus(r.status)}</Pill>
           {r.is_blacklisted && <Pill tone="danger">Blacklisted</Pill>}
         </div>
       ),

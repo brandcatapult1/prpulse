@@ -16,6 +16,7 @@ import {
 import { notify } from '../lib/notifications.mjs';
 import { todayIst } from '../lib/constants.mjs';
 import { buildNotContactedWorkbook } from '../lib/campaignExport.mjs';
+import { addCreatorsToCampaign } from '../lib/campaignPopulate.mjs';
 import { ensureCampaignCycles } from '../lib/campaignCycles.mjs';
 
 export const campaignsRouter = Router();
@@ -245,23 +246,9 @@ campaignsRouter.post('/:id/populate', requireAuth, requireCampaignWriteAccess('i
   }
 
   const managerId = assigned_manager ?? req.user.id;
-  const created = await withUserTransaction(req.user.id, async (client) => {
-    const results = [];
-    for (const contactId of contact_ids) {
-      const { rows } = await client.query(
-        `INSERT INTO engagements (contact_id, campaign_id, assigned_manager, collaboration_type, created_by)
-         VALUES ($1, $2, $3, 'barter', $4)
-         ON CONFLICT (contact_id, campaign_id) DO NOTHING
-         RETURNING *`,
-        [contactId, req.params.id, managerId, req.user.id],
-      );
-      if (rows[0]) results.push(rows[0]);
-    }
-    return results;
-  });
-
-  const createdIds = new Set(created.map((row) => String(row.contact_id)));
-  const skipped = contact_ids.filter((id) => !createdIds.has(String(id)));
+  const { created, skipped, blocked } = await withUserTransaction(req.user.id, async (client) =>
+    addCreatorsToCampaign(client, { campaignId: req.params.id, contactIds: contact_ids, managerId, userId: req.user.id }),
+  );
 
   if (created.length > 0) {
     const { rows: [cam] } = await pool.query('SELECT campaign_name FROM campaigns WHERE id = $1', [req.params.id]);
@@ -276,5 +263,5 @@ campaignsRouter.post('/:id/populate', requireAuth, requireCampaignWriteAccess('i
     await notify(pool, 'creator_added', `${who} added ${list} to "${cam?.campaign_name ?? 'a campaign'}"`, req.user.id);
   }
 
-  res.status(201).json({ created, skipped });
+  res.status(201).json({ created, skipped, blocked });
 });

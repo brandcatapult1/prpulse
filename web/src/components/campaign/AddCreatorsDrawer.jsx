@@ -10,6 +10,7 @@ import { fetchPopulationContacts } from '../../lib/persistence.js';
 import { CONTACT_DRAWER_FILTER_DEFAULTS } from '../../lib/contactFilters.js';
 import { instagramProfileFromUrl } from '../../lib/contactSocialLinks.js';
 import { mergeContactsCache } from '../../lib/contactsCache.js';
+import { populateMessage } from '../../lib/populateMessage.js';
 
 const PAGE_SIZE = 50;
 const SEARCH_DEBOUNCE_MS = 300;
@@ -174,13 +175,16 @@ export function AddCreatorsDrawer({
     try {
       const result = await campaignsApi.populate(campaignId, { contact_ids: pickedIds });
       const created = result?.created?.length ?? 0;
-      const skipped = result?.skipped?.length ?? 0;
       if (created === 0 && pickedIds.length > 0) {
+        if (result?.blocked?.length) {
+          // The list was out of date: reload it so those creators disappear.
+          setSelected([]);
+          fetchPage(page);
+          throw new Error(populateMessage(result, campaignName));
+        }
         throw new Error('No new engagements created');
       }
-      let message = `${created} added to ${campaignName ?? 'campaign'}`;
-      if (skipped > 0) message += ` · ${skipped} already on campaign`;
-      setToast(message);
+      setToast(populateMessage(result, campaignName));
       setSelected([]);
       onAdded?.();
       onClose();

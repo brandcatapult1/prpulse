@@ -1,3 +1,4 @@
+import { populateMessage } from '../../lib/populateMessage.js';
 import { useEffect, useMemo, useState } from 'react';
 import { Toast } from '../ui/Primitives.jsx';
 import { contactsApi, campaignsApi, lookupApi } from '../../lib/api.js';
@@ -76,12 +77,8 @@ export function ContactBatchActionBar({
       if (armedCampaign) {
         tasks.push(
           campaignsApi.populate(draft.campaignId, { contact_ids: selectedIds }).then((result) => {
-            const created = result?.created?.length ?? 0;
-            const skipped = result?.skipped?.length ?? 0;
             const campaign = campaigns.find((c) => c.id === draft.campaignId);
-            messages.push(
-              `${created} added to ${campaign?.campaign_name ?? 'campaign'}${skipped ? ` · ${skipped} already on campaign` : ''}`,
-            );
+            messages.push(populateMessage(result, campaign?.campaign_name));
           }),
         );
       }

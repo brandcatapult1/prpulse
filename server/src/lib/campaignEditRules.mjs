@@ -1,7 +1,8 @@
 /**
  * Rules for editing a campaign's brand, type, dates and number of months (agreed 1 December 2026).
  *  - Admins and Senior Managers only; changing a campaign to monthly sets the months, so Admins only.
- *  - Brand and type: only before any creator is added.
+ *  - Brand: only before any creator is added. Type: the same, except an Admin may change it at any time
+ *    (the cycles are rebuilt, so past counts can change).
  *  - Start date: only before any collaboration has counted (including one later reopened). Cycles are rebuilt.
  *  - Shortening a project or a retainer: only if no completion, visit or deliverable date falls after the new end.
  */
@@ -86,8 +87,11 @@ export async function checkStructureChange(db, campaignId, current, scalars, act
 
   const state = await loadCampaignEditState(db, campaignId);
   const replaces = (key) => changed(key) && current[key] != null; // filling in a missing value replaces nothing
-  if ((replaces('brand_id') || replaces('campaign_type')) && state.creator_count > 0) {
-    throw fail('Brand and campaign type can only be changed before any creator is added');
+  if (replaces('brand_id') && state.creator_count > 0) {
+    throw fail('The brand can only be changed before any creator is added');
+  }
+  if (replaces('campaign_type') && state.creator_count > 0 && !isAdmin(actor?.role)) {
+    throw fail('Only an Admin can change the campaign type after creators are added');
   }
   if (changed('brand_id')) {
     const { rows } = await db.query('SELECT 1 FROM brands WHERE id = $1', [scalars.brand_id]);

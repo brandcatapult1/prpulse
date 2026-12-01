@@ -122,7 +122,20 @@ try {
   const b = await campaign({});
   await creator(b);
   await refused(b, { brand_id: brands[1] }, admin, /before any creator/, 'brand locked once a creator is added');
-  await refused(b, { campaign_type: 'monthly', term_months: 2 }, admin, /before any creator/, 'type locked once a creator is added');
+  await refused(b, { campaign_type: 'monthly', term_months: 2 }, senior, /Only (an Admin can change the campaign type|admins can change a campaign to monthly)/i, 'type locked for others once a creator is added');
+  await patch(b, { campaign_type: 'monthly', term_months: 2 }, admin);
+  equal(await cycles(b), [['2026-11-01', '2026-12-01', 5, 0], ['2026-12-01', '2027-01-01', 5, 0]], 'Admin changes type with creators');
+  const mm = await campaign({ type: 'monthly', months: 2 });
+  await creator(mm);
+  await refused(mm, { campaign_type: 'project', end_date: '2026-12-20' }, senior, /Only an Admin can change the campaign type/, 'senior blocked: monthly to project with creators');
+  const counting = await campaign({ type: 'monthly', months: 3 });
+  await creator(counting, { visit: '2026-12-10', completedAt: '2026-12-12T10:00:00+05:30' });
+  equal((await cycles(counting)).map((x) => x[3]), [0, 1, 0], 'counted in December before the change');
+  await patch(counting, { campaign_type: 'project', end_date: '2026-12-31' }, admin);
+  equal(await cycles(counting), [['2026-11-01', '2027-01-01', 5, 1]], 'Admin changes type after a count: rebuilt and recounted');
+  await patch(counting, { campaign_type: 'monthly', term_months: 3 }, admin);
+  equal((await cycles(counting)).map((x) => x[3]), [0, 1, 0], 'and back again: counted in December');
+  await refused(counting, { start_date: '2026-11-05' }, admin, /start date cannot be changed/, 'start date stays locked');
 
   // 3: start date only before any counted collaboration; cycles rebuilt, per-cycle targets kept
   const m = await campaign({ type: 'monthly', months: 3 });

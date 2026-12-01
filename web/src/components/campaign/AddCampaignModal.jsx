@@ -106,7 +106,11 @@ export function CampaignFormDrawer({ open, onClose, onCreated, campaign = null, 
     : !isSenior ? ONLY_SENIOR
       : creators > 0 && value ? 'Locked: creators have already been added to this campaign' : null);
   const brandLock = fixedByCreators(saved?.brand_id);
-  const typeLock = fixedByCreators(saved?.campaign_type);
+  // An Admin may change the type at any time; the cycles are then rebuilt.
+  const typeLock = isAdminUser ? null : fixedByCreators(saved?.campaign_type);
+  const typeWarning = editing && creators > 0 && saved.campaign_type && form.campaign_type !== saved.campaign_type
+    ? `This campaign has creators${counted > 0 ? ' and counted collaborations' : ''}. Saving rebuilds the report cycles, so past counts and client reports can change.`
+    : null;
   const startLock = !editing ? null
     : !isSenior ? ONLY_SENIOR
       : counted > 0 && saved.start_date ? 'Locked: a collaboration has already counted on this campaign' : null;
@@ -313,6 +317,7 @@ export function CampaignFormDrawer({ open, onClose, onCreated, campaign = null, 
             ))}
           </div>
           <LockNote text={typeLock ?? (monthlyBlocked ? 'Only an Admin can change a campaign to monthly' : null)} />
+          {typeWarning && <p className="mt-1 text-2xs font-medium text-amber-700">{typeWarning}</p>}
         </div>
 
         <div className={isMonthly ? 'block' : 'grid grid-cols-2 gap-3'}>

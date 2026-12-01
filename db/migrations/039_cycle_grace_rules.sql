@@ -104,10 +104,14 @@ CREATE TRIGGER trg_engagement_report_visit_date
   BEFORE UPDATE ON engagements
   FOR EACH ROW EXECUTE FUNCTION fn_keep_report_visit_date();
 
--- Collaborations completed before this change (without moving their "last updated" time).
+-- Collaborations completed before this change. Only the new column is filled, so two engagement
+-- triggers are paused: the completion guard (some older completed records no longer meet today's proof
+-- rule, and any update to them would be rejected) and the "last updated" stamp.
+ALTER TABLE engagements DISABLE TRIGGER trg_engagement_before;
 ALTER TABLE engagements DISABLE TRIGGER trg_engagements_touch;
 UPDATE engagements SET report_visit_date = visit_completed_date
  WHERE completed_at IS NOT NULL AND visit_completed_date IS NOT NULL;
+ALTER TABLE engagements ENABLE TRIGGER trg_engagement_before;
 ALTER TABLE engagements ENABLE TRIGGER trg_engagements_touch;
 
 -- Stored per-cycle counts now come from the shared rule above (otherwise as in migration 029).

@@ -116,18 +116,21 @@ export function CreatorsTable({ rows, second = 'manager' }) {
 
 /** Expanded row: the creators who completed on the campaign, with their deliverables. */
 function CreatorDeliverables({ campaignId, managerId, creator, before, prev, until, colSpan }) {
-  const [rows, setRows] = useState(null);
+  const [creators, setCreators] = useState(null);
   const [error, setError] = useState(null);
 
   useEffect(() => {
     let cancelled = false;
     prProgressApi.creators(campaignId, managerId, creator, before, prev, until)
-      .then((d) => { if (!cancelled) setRows(Array.isArray(d) ? d.filter((c) => c.stage === 'collaboration_complete' && c.completed_in_cycle !== false) : []); })
+      .then((d) => { if (!cancelled) setCreators(Array.isArray(d) ? d : []); })
       .catch((err) => { if (!cancelled) setError(err.message ?? 'Could not load creators'); });
     return () => { cancelled = true; };
   }, [campaignId, managerId, creator, before, prev, until]);
 
-  const carried = (rows ?? []).flatMap((c) =>
+  // The table lists who completed in this cycle. The balance comes from every creator, because work
+  // left over from earlier cycles belongs to creators who have not completed.
+  const rows = creators && creators.filter((c) => c.stage === 'collaboration_complete' && c.completed_in_cycle !== false);
+  const carried = (creators ?? []).flatMap((c) =>
     c.deliverables.filter((d) => d.carried).map((d) => ({ creator: c.full_name, manager: c.manager_name, d })));
 
   return (

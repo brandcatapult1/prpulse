@@ -149,18 +149,43 @@ try {
   const [stamped] = await q("SELECT completed_at IS NOT NULL AS has_time, report_visit_date::text AS visit FROM engagements WHERE id = $1", [live.id]);
   equal([stamped.has_time, stamped.visit], [true, '2026-11-29'], 'completion stamps time and visit date');
 
-  // ---- Cycles that ended before 30 November keep the old rule ----
+  // ---- Cycles that ended before 1 November keep the old rule ----
   const old = await campaign({ start: '2026-10-01', months: 4 });
   const oldVisit = await booking(old, { visit: '2026-10-30' });
   await finish(oldVisit, '2026-11-02T10:00:00');
-  equal(await counted(old, oldVisit), [2, null], 'October visit: old rule (date finished)');
+  equal(await counted(old, oldVisit), [2, null], 'cycle ending 31 Oct: old rule (date finished)');
   const novVisit = await booking(old, { visit: '2026-11-30' });
   await finish(novVisit, '2026-12-03T10:00:00');
   equal(await counted(old, novVisit), [2, null], 'cycle ending 30 Nov uses the 4-day rule');
+  const firstDay = await campaign({ start: '2026-10-02', months: 3 });
+  const ends1 = await booking(firstDay, { visit: '2026-10-30' });
+  await finish(ends1, '2026-11-05T10:00:00');
+  equal(await counted(firstDay, ends1), [1, null], 'cycle ending 1 Nov uses the 4-day rule');
+
+  // 28 October - 27 November: cut-off is 1 December, 11:59 pm India time
   const oddCycle = await campaign({ start: '2026-10-28', months: 3 });
-  const ended27 = await booking(oddCycle, { visit: '2026-11-27' });
-  await finish(ended27, '2026-11-29T10:00:00');
-  equal(await counted(oddCycle, ended27), [2, null], 'cycle ending 27 Nov keeps the old rule');
+  for (const [at, expected] of [
+    ['2026-11-30T18:00:00', [1, null]],
+    ['2026-12-01T23:59:00', [1, null]],
+    ['2026-12-02T00:00:00', [2, 'previous_cycle_visit']],
+  ]) {
+    const e = await booking(oddCycle, { visit: '2026-11-17' });
+    await finish(e, at);
+    equal(await counted(oddCycle, e), expected, `visit 17 Nov in 28 Oct-27 Nov, finished ${at}`);
+  }
+
+  // 10 November - 9 December: cut-off is 13 December, 11:59 pm India time
+  const tenth = await campaign({ start: '2026-11-10', months: 3 });
+  for (const [visit, at, expected] of [
+    ['2026-11-17', '2026-11-30T12:00:00', [1, null]],
+    ['2026-12-08', '2026-12-13T23:59:00', [1, null]],
+    ['2026-12-08', '2026-12-14T00:00:00', [2, 'previous_cycle_visit']],
+    ['2026-12-10', '2026-12-12T12:00:00', [2, null]],
+  ]) {
+    const e = await booking(tenth, { visit });
+    await finish(e, at);
+    equal(await counted(tenth, e), expected, `10 Nov cycle: visit ${visit}, finished ${at}`);
+  }
 
   // ---- Balance: moves only after the 4 days; by visit date, else due date ----
   const balance = async (visit, due, start, today) => (await q(

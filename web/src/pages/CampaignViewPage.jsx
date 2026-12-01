@@ -148,8 +148,14 @@ export function CampaignViewPage() {
 
   async function applyDeliverablesLogging(engagementId, deliverable, message) {
     const prior = (await fetchDeliverables(engagementId)).find((d) => d.id === deliverable.id) ?? null;
-    await logDeliverableProof(engagementId, deliverable);
+    const saved = await logDeliverableProof(engagementId, deliverable);
     await refreshAfterDeliverableWrite(engagementId);
+    if (saved?.auto_completed) {
+      // The card moves to Collaboration Complete. No Undo: a completed one is changed only through Reopen.
+      await reload();
+      showActionToast('All deliverables posted — collaboration complete', null);
+      return;
+    }
     const undo = prior
       ? async () => {
           await updateDeliverable(engagementId, prior.id, prior);

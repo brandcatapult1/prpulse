@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { cycleNoteLabel } from '../lib/cycleNotes.js';
 import RefreshIconButton from '../components/ui/RefreshIconButton.jsx';
 import { Navigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext.jsx';
@@ -357,6 +358,7 @@ export function ReportsPage() {
                       {collab.completed_at_ist && (
                         <p className="text-2xs text-ink-tertiary">
                           Completed {formatDate(collab.completed_at_ist)}
+                          {cycleNoteLabel(collab.cycle_note) ? ` · ${cycleNoteLabel(collab.cycle_note)}` : ''}
                         </p>
                       )}
                     </div>

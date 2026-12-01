@@ -41,6 +41,7 @@ import {
 } from '../lib/engagementActivity.mjs';
 import { commitScheduleEngagement } from '../lib/scheduleEngagement.mjs';
 import { assertDeliverablesEditable } from '../lib/engagementDeliverableRules.mjs';
+import { completeIfFinalDeliverablePosted } from '../lib/autoComplete.mjs';
 
 export const engagementsRouter = Router();
 
@@ -491,7 +492,11 @@ engagementsRouter.post('/:id/deliverables', requireAuth, requireEngagementWriteA
         await syncDeliverableScreenshots(client, inserted.id, req.body.screenshots, req.user.id);
       }
       const screenshotsById = await loadScreenshotsForDeliverables(client, [inserted.id]);
-      return mapDeliverableRow(inserted, screenshotsById.get(inserted.id) ?? []);
+      const created = mapDeliverableRow(inserted, screenshotsById.get(inserted.id) ?? []);
+      if (inserted.status === 'posted') {
+        created.auto_completed = await completeIfFinalDeliverablePosted(client, req.user, req.params.id);
+      }
+      return created;
     });
     res.status(201).json(row);
   } catch (err) {
@@ -587,6 +592,9 @@ engagementsRouter.patch('/:engagementId/deliverables/:deliverableId', requireAut
       }
 
       const result = updated ?? mapDeliverableRow(rows[0], []);
+      if (before.status !== 'posted' && rows[0].status === 'posted') {
+        result.auto_completed = await completeIfFinalDeliverablePosted(client, req.user, req.params.engagementId);
+      }
       if (demoted) {
         result.proof_demoted = true;
         result.proof_demote_message = demoteMessage;

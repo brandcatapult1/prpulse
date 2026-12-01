@@ -352,6 +352,14 @@ export function EngagementRecordPage() {
       return;
     }
 
+    // Posting the last open item completes the collaboration, which would discard other unsaved rows.
+    const othersAllPosted = savedDeliverables.every((d) => d.id === delId || d.status === 'posted');
+    const hasOtherUnsaved = deliverables.some((d) => d.id !== delId && isTempDeliverableId(d.id));
+    if (engagement.conversation_status === 'awaiting_final_deliverables' && othersAllPosted && hasOtherUnsaved) {
+      setMarkPostedErrors((prev) => ({ ...prev, [delId]: 'Save your new deliverables first, then mark this one Posted.' }));
+      return;
+    }
+
     setMarkingDeliverableId(delId);
     setMarkPostedErrors((prev) => ({ ...prev, [delId]: null }));
 
@@ -359,7 +367,16 @@ export function EngagementRecordPage() {
       const toSave = buildMarkPostedDeliverableForSave(item);
       const saved = await logDeliverableProof(id, toSave);
       const outcome = await applySavedDeliverableRow(delId, saved, { refreshTimelineOnDemotion: true });
-      if (outcome === 'saved') {
+      if (saved.auto_completed) {
+        const [eng, tl, fresh] = await Promise.all([engagementsApi.get(id), fetchEngagementTimeline(id), fetchDeliverables(id)]);
+        setEngagement(eng);
+        setTimeline(Array.isArray(tl) ? tl : []);
+        setDeliverables(cloneDeliverables(fresh ?? []));
+        setSavedDeliverables(cloneDeliverables(fresh ?? []));
+        updateEngagementDeliverables(id, fresh ?? []);
+        setFollowUpSuggestion(null);
+        setToast('All deliverables posted — collaboration complete');
+      } else if (outcome === 'saved') {
         setToast(markDeliverablePostedToastMessage(saved));
       }
     } catch (err) {

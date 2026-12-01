@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useMemo, useState } from 'react';
+import { cycleNoteLabel } from '../lib/cycleNotes.js';
 import { SystemLabelPills } from '../components/contacts/SystemLabelPills.jsx';
 import AccordionChevron from '../components/ui/AccordionChevron.jsx';
 import { Navigate } from 'react-router-dom';
@@ -59,7 +60,13 @@ export function CreatorsTable({ rows, second = 'manager' }) {
                         </div>
                       </td>
               <td className={`${TD} text-ink-secondary`}>{second === 'campaign' ? c.campaign_name : (c.manager_name ?? '—')}</td>
-              <td className={TD}><Pill tone={stageTone(c.stage)}>{stageLabel(c.stage)}</Pill></td>
+              <td className={TD}>
+                <Pill tone={stageTone(c.stage)}>{stageLabel(c.stage)}</Pill>
+                {c.completed_on && <p className="mt-1 whitespace-nowrap text-2xs text-ink-tertiary">{dateLabel(c.completed_on)}</p>}
+                {c.completed_in_cycle && cycleNoteLabel(c.cycle_note) && (
+                  <p className="mt-0.5 text-2xs font-medium text-amber-700">{cycleNoteLabel(c.cycle_note)}</p>
+                )}
+              </td>
               <td className={`${TD} text-center`}>
                 <span className={`inline-block min-w-[2.5rem] rounded-full px-2 py-0.5 font-semibold tabular-nums ${
                   total > 0 && posted === total ? 'bg-teal-50 text-teal-700' : 'bg-zinc-100 text-ink-secondary'

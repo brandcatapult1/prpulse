@@ -285,6 +285,21 @@ export async function applyCampaignPatch(client, campaignId, body, actor = null)
     );
   }
 
+  // A changed target applies to the current and later cycles; earlier cycles keep their own target.
+  // (Compared with the old value so that unrelated edits, which resend the target, change nothing.)
+  if (
+    patch.scalars.target_collaborations !== undefined
+    && Number(patch.scalars.target_collaborations) !== Number(current.target_collaborations)
+  ) {
+    const current_cycle = pickCurrentCycle(await listCampaignCycles(client, campaignId), todayIst());
+    if (current_cycle) {
+      await client.query(
+        'UPDATE campaign_cycles SET target = $2 WHERE campaign_id = $1 AND cycle_number >= $3',
+        [campaignId, patch.scalars.target_collaborations, current_cycle.cycle_number],
+      );
+    }
+  }
+
   if (patch.tag_ids !== undefined) {
     await syncCampaignTags(client, campaignId, patch.tag_ids);
   }

@@ -154,9 +154,9 @@ export function ManagerDashboardView({ scopeUserId, displayFirstName }) {
 
   const applyDeliverablesLogging = useCallback(
     async (engagementId, deliverable, message) => {
-      await logDeliverableProof(engagementId, deliverable);
+      const saved = await logDeliverableProof(engagementId, deliverable);
       await reload();
-      showActionToast(message, null);
+      showActionToast(saved?.auto_completed ? 'All deliverables posted — collaboration complete' : message, null);
     },
     [reload, showActionToast],
   );

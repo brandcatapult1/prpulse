@@ -13,34 +13,10 @@ function normalizeCollaborationType(value) {
   return null;
 }
 
-const CYCLE_BOUNDS_JOIN = `
-  CROSS JOIN LATERAL (
-    SELECT min(cycle_start) AS first_start,
-           max(cycle_end) AS last_end,
-           min(cycle_number) AS first_num,
-           max(cycle_number) AS last_num
-    FROM campaign_cycles
-    WHERE campaign_id = cc.campaign_id
-  ) bounds
-`;
-
-const ENGAGEMENT_IN_CYCLE_SQL = `
-  fn_engagement_counted(e.id)
-  AND e.completed_at IS NOT NULL
-  AND (
-    (
-      (e.completed_at AT TIME ZONE 'Asia/Kolkata')::date >= cc.cycle_start
-      AND (e.completed_at AT TIME ZONE 'Asia/Kolkata')::date < cc.cycle_end
-    )
-    OR (
-      cc.cycle_number = bounds.first_num
-      AND (e.completed_at AT TIME ZONE 'Asia/Kolkata')::date < bounds.first_start
-    )
-    OR (
-      cc.cycle_number = bounds.last_num
-      AND (e.completed_at AT TIME ZONE 'Asia/Kolkata')::date >= bounds.last_end
-    )
-  )
+/** Collaborations counted in cycle `cc`, by the one shared rule (migration 039). */
+const COUNTED_IN_CYCLE_JOIN = `
+  JOIN LATERAL fn_campaign_counted_cycles(cc.campaign_id) r ON r.cycle_number = cc.cycle_number
+  JOIN engagements e ON e.id = r.engagement_id
 `;
 
 export async function loadCampaignCyclesForReport(client, campaignId) {
@@ -76,12 +52,9 @@ export async function loadCycleReport(client, cycleId) {
 
   const completedCountResult = await client.query(
     `SELECT count(*)::int AS n
-     FROM engagements e
-     CROSS JOIN campaign_cycles cc
-     ${CYCLE_BOUNDS_JOIN}
-     WHERE cc.id = $1::uuid
-       AND e.campaign_id = cc.campaign_id
-       AND ${ENGAGEMENT_IN_CYCLE_SQL}`,
+     FROM campaign_cycles cc
+     ${COUNTED_IN_CYCLE_JOIN}
+     WHERE cc.id = $1::uuid`,
     [cycleId],
   );
   const collaborationsComplete = Number(completedCountResult.rows[0]?.n ?? 0);
@@ -97,16 +70,23 @@ export async function loadCycleReport(client, cycleId) {
   );
   const visitsCompleted = Number(visitsResult.rows[0]?.n ?? 0);
 
+  // Unfinished work belongs to the visit's cycle; without a visit date (or before the 4-day rule), to its due date's cycle.
   const { rows: deliverableRows } = await client.query(
     `SELECT d.id, d.engagement_id, d.deliverable_type, d.quantity, d.posted_quantity,
             d.unit_proofs, d.due_date, d.status, d.content_link
      FROM deliverables d
      JOIN engagements e ON e.id = d.engagement_id
+     LEFT JOIN LATERAL (
+       SELECT v.cycle_number FROM fn_cycle_for_date(e.campaign_id, e.visit_completed_date) v
+       WHERE e.visit_completed_date IS NOT NULL AND fn_cycle_has_grace_rule(v.cycle_end)
+     ) visit ON true
      WHERE e.campaign_id = $1::uuid
-       AND d.due_date IS NOT NULL
-       AND d.due_date >= $2::date
-       AND d.due_date < $3::date`,
-    [campaignId, cycle.cycle_start, cycle.cycle_end],
+       AND CASE
+             WHEN visit.cycle_number IS NOT NULL
+               THEN visit.cycle_number = $4::int AND e.conversation_status::text NOT LIKE 'dropped%'
+             ELSE d.due_date >= $2::date AND d.due_date < $3::date
+           END`,
+    [campaignId, cycle.cycle_start, cycle.cycle_end, cycle.cycle_number],
   );
 
   let deliverablesAwaited = 0;
@@ -123,14 +103,12 @@ export async function loadCycleReport(client, cycleId) {
     `SELECT e.id, e.contact_id,
             e.collaboration_type AS engagement_collaboration_type,
             c.full_name AS contact_name,
+            r.note AS cycle_note,
             (e.completed_at AT TIME ZONE 'Asia/Kolkata')::date AS completed_at_ist
-     FROM engagements e
+     FROM campaign_cycles cc
+     ${COUNTED_IN_CYCLE_JOIN}
      JOIN contacts c ON c.id = e.contact_id
-     CROSS JOIN campaign_cycles cc
-     ${CYCLE_BOUNDS_JOIN}
      WHERE cc.id = $1::uuid
-       AND e.campaign_id = cc.campaign_id
-       AND ${ENGAGEMENT_IN_CYCLE_SQL}
      ORDER BY e.completed_at, c.full_name`,
     [cycleId],
   );
@@ -220,6 +198,7 @@ export async function loadCycleReport(client, cycleId) {
       contact_name: eng.contact_name,
       collaboration_type: normalizeCollaborationType(eng.engagement_collaboration_type),
       completed_at_ist: eng.completed_at_ist,
+      cycle_note: eng.cycle_note ?? null,
       proof: buildDeliverableProofItems(deliverablesByEngagement.get(eng.id) ?? []).map((item) => {
         const rows = metricRowsByDeliverable.get(item.id) ?? [];
         const total = { ...ZERO_METRICS };

@@ -1,3 +1,4 @@
+import { cycleNoteLabel } from './cycleNotes.mjs';
 import PDFDocument from 'pdfkit';
 import { todayIst } from './constants.mjs';
 
@@ -44,34 +45,59 @@ const OWN_CAMPAIGN_SQL = ownCampaignSql(2);
 /**
  * SQL for "the cycle of campaign `cam` to report on".
  * A cycle number → that cycle. Otherwise the campaign's RUNNING cycle (the one that contains today), or `back`
- * cycles before it (back = 1 is the previous cycle). A campaign with no running cycle (finished or not started)
- * drops out, unless `anyCycle` is true (one campaign picked by name: its latest started cycle is used then).
+ * cycles before it (back = 1 is the previous cycle).
+ * A campaign whose last cycle is over stays visible: under "current" for the 4 days after it ends, and under
+ * "previous" for one month after it ends. One that has not started drops out.
+ * With `anyCycle` true (one campaign picked by name) its latest started cycle is used instead.
  * Arguments are the parameter indexes of: cycle number, today (date), back (int); anyCycle is a SQL boolean.
  */
 const cyclePick = (num, today, back, anyCycle = 'false') => `
   SELECT c.* FROM campaign_cycles c
   WHERE c.campaign_id = cam.id AND (
     ($${num}::int IS NOT NULL AND c.cycle_number = $${num}::int)
-    OR ($${num}::int IS NULL AND c.cycle_number = (
-      SELECT r.cycle_number FROM campaign_cycles r WHERE r.campaign_id = cam.id
-        AND (${anyCycle} OR (r.cycle_start <= $${today}::date AND $${today}::date < r.cycle_end))
-      ORDER BY (r.cycle_start <= $${today}::date AND $${today}::date < r.cycle_end) DESC,
-               (r.cycle_start <= $${today}::date) DESC,
-               CASE WHEN r.cycle_start <= $${today}::date THEN -r.cycle_number ELSE r.cycle_number END
-      LIMIT 1
-    ) - $${back}::int)
+    OR ($${num}::int IS NULL AND c.cycle_number = COALESCE(
+      (SELECT r.cycle_number FROM campaign_cycles r WHERE r.campaign_id = cam.id
+         AND (${anyCycle} OR (r.cycle_start <= $${today}::date AND $${today}::date < r.cycle_end))
+       ORDER BY (r.cycle_start <= $${today}::date AND $${today}::date < r.cycle_end) DESC,
+                (r.cycle_start <= $${today}::date) DESC,
+                CASE WHEN r.cycle_start <= $${today}::date THEN -r.cycle_number ELSE r.cycle_number END
+       LIMIT 1) - $${back}::int,
+      (SELECT l.cycle_number FROM campaign_cycles l WHERE l.campaign_id = cam.id
+         AND l.cycle_end = (SELECT max(m.cycle_end) FROM campaign_cycles m WHERE m.campaign_id = cam.id)
+         AND l.cycle_end <= $${today}::date
+         AND $${today}::date < CASE WHEN $${back}::int = 0 THEN l.cycle_end + 4
+                                   ELSE (l.cycle_end + interval '1 month')::date END
+       LIMIT 1)
+    ))
   )
   LIMIT 1`;
 
+/**
+ * Which campaigns the all-campaigns views list: active ones, and completed ones. A campaign marked completed
+ * while its cycles are still running is listed only for a cycle that has completed or unfinished work.
+ */
+const listedCampaignSql = (today) => `(cam.status = 'active' OR (cam.status = 'completed' AND (
+  cc.cycle_end <= $${today}::date
+  OR cc.completed_collaborations > 0
+  OR EXISTS (
+    SELECT 1 FROM engagements w JOIN deliverables wd ON wd.engagement_id = w.id
+    WHERE w.campaign_id = cam.id AND wd.status <> 'posted' AND w.conversation_status::text NOT LIKE 'dropped%'
+      AND (w.visit_completed_date >= cc.cycle_start AND w.visit_completed_date < cc.cycle_end
+           OR fn_unfinished_in_balance(cam.id, w.visit_completed_date, wd.due_date, w.created_at, cc.cycle_start, $${today}::date))
+  )
+)))`;
+
 /** Creator-wise deliverables for one campaign (the expanded row). */
 export async function loadCampaignCreatorDeliverables(pool, campaignId, onlyUserId = null, managerId = null, creator = null, before = null, prevStart = null, until = null) {
+  const today = todayIst();
   const { rows } = await pool.query(
     `SELECT e.id AS engagement_id, ct.full_name, mgr.full_name AS manager_name,
             e.conversation_status::text AS stage,
             CASE WHEN $5::date IS NULL OR $6::date IS NULL THEN NULL
-                 ELSE (fn_engagement_counted(e.id) AND e.completed_at IS NOT NULL
-                       AND (e.completed_at AT TIME ZONE 'Asia/Kolkata')::date >= $5::date
-                       AND (e.completed_at AT TIME ZONE 'Asia/Kolkata')::date < $6::date) END AS completed_in_cycle,
+                 ELSE COALESCE(counted.in_viewed_cycle, false) END AS completed_in_cycle,
+            CASE WHEN e.conversation_status = 'collaboration_complete'
+                 THEN to_char(e.completed_at AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD') END AS completed_on,
+            counted.note AS cycle_note,
             COALESCE((
               SELECT array_agg(t.name ORDER BY t.system_key)
               FROM contact_tags ctl JOIN tags t ON t.id = ctl.tag_id AND t.type = 'system'
@@ -82,20 +108,26 @@ export async function loadCampaignCreatorDeliverables(pool, campaignId, onlyUser
               'due_date', d.due_date, 'published_date', d.published_date, 'content_link', d.content_link,
               'carried', (d.status <> 'posted' AND e.conversation_status::text NOT LIKE 'dropped%'
                           AND $5::date IS NOT NULL
-                          AND COALESCE(d.due_date, (e.created_at AT TIME ZONE 'Asia/Kolkata')::date) < $5::date)
+                          AND fn_unfinished_in_balance(e.campaign_id, e.visit_completed_date, d.due_date, e.created_at, $5::date, $7::date))
             ) ORDER BY d.created_at) FILTER (WHERE d.id IS NOT NULL), '[]'::json) AS deliverables
      FROM engagements e
      JOIN campaigns cam ON cam.id = e.campaign_id
      JOIN contacts ct ON ct.id = e.contact_id
      LEFT JOIN users mgr ON mgr.id = e.assigned_manager
+     LEFT JOIN LATERAL (
+       SELECT r.note, EXISTS (
+                SELECT 1 FROM campaign_cycles vc WHERE vc.campaign_id = e.campaign_id
+                  AND vc.cycle_start = $5::date AND vc.cycle_number = r.cycle_number) AS in_viewed_cycle
+       FROM fn_campaign_counted_cycles(e.campaign_id) r WHERE r.engagement_id = e.id
+     ) counted ON true
      LEFT JOIN deliverables d ON d.engagement_id = e.id
      WHERE e.campaign_id = $1::uuid AND ${OWN_CAMPAIGN_SQL}
        AND ($3::uuid IS NULL OR e.assigned_manager = $3::uuid)
        AND ($4::text IS NULL OR ct.full_name ILIKE '%' || $4::text || '%')
-       AND ($6::date IS NULL OR (e.created_at AT TIME ZONE 'Asia/Kolkata')::date < $6::date)
-     GROUP BY e.id, ct.id, ct.full_name, mgr.full_name, e.conversation_status
+       AND ($6::date IS NULL OR (e.created_at AT TIME ZONE 'Asia/Kolkata')::date < $6::date OR counted.in_viewed_cycle)
+     GROUP BY e.id, ct.id, ct.full_name, mgr.full_name, e.conversation_status, counted.note, counted.in_viewed_cycle
      ORDER BY ct.full_name`,
-    [campaignId, onlyUserId, managerId, creator, before, until],
+    [campaignId, onlyUserId, managerId, creator, before, until, today],
   );
   return rows;
 }
@@ -176,7 +208,7 @@ export async function loadPrProgressRows(pool, cycleNumber, onlyUserId = null, c
             (SELECT count(*) FROM deliverables d JOIN engagements e ON e.id = d.engagement_id
               WHERE e.campaign_id = cam.id AND d.status <> 'posted'
                 AND e.conversation_status::text NOT LIKE 'dropped%'
-                AND COALESCE(d.due_date, (e.created_at AT TIME ZONE 'Asia/Kolkata')::date) < cc.cycle_start
+                AND fn_unfinished_in_balance(cam.id, e.visit_completed_date, d.due_date, e.created_at, cc.cycle_start, $3::date)
                 AND ($5::uuid IS NULL OR e.assigned_manager = $5::uuid)
                 AND ($6::text IS NULL OR EXISTS (
                   SELECT 1 FROM contacts bc WHERE bc.id = e.contact_id AND bc.full_name ILIKE '%' || $6::text || '%'))
@@ -225,7 +257,7 @@ export async function loadPrProgressRows(pool, cycleNumber, onlyUserId = null, c
                    SELECT 1 FROM contacts cn WHERE cn.id = e.contact_id AND cn.full_name ILIKE '%' || $6::text || '%')))::int AS awaiting
      FROM campaigns cam
      JOIN LATERAL (${cyclePick(1, 3, 7, '$4::uuid IS NOT NULL')}) cc ON true
-     WHERE (cam.status = 'active' OR $4::uuid IS NOT NULL) AND ${OWN_CAMPAIGN_SQL}
+     WHERE (${listedCampaignSql(3)} OR $4::uuid IS NOT NULL) AND ${OWN_CAMPAIGN_SQL}
        AND ($4::uuid IS NULL OR cam.id = $4::uuid)
        AND ($5::uuid IS NULL OR EXISTS (
          SELECT 1 FROM campaign_managers pm WHERE pm.campaign_id = cam.id AND pm.user_id = $5::uuid))
@@ -400,7 +432,12 @@ export async function buildPrProgressPdf({ rows, cycleLabel, range = '' }) {
           const current = c.deliverables.filter((d) => !d.carried);
           const lines = current.length ? current.map(deliverableLine).join('\n') : '-';
           const posted = `${c.deliverables.filter((d) => d.status === 'posted').length}/${c.deliverables.length}`;
-          const vals = [c.full_name, c.manager_name ?? '-', STAGE_LABELS[c.stage] ?? (String(c.stage).startsWith('dropped') ? 'Dropped' : c.stage), posted, lines];
+          const stage = [
+            STAGE_LABELS[c.stage] ?? (String(c.stage).startsWith('dropped') ? 'Dropped' : c.stage),
+            c.completed_on ? shortDate(c.completed_on) : null,
+            c.completed_in_cycle ? cycleNoteLabel(c.cycle_note) : null,
+          ].filter(Boolean).join('\n');
+          const vals = [c.full_name, c.manager_name ?? '-', stage, posted, lines];
           doc.font('Helvetica').fontSize(8);
           const hs = vals.map((t, i) => doc.heightOfString(String(t), { width: DETAIL_COLUMNS[i].width - pad * 2 }));
           const dh = Math.max(18, Math.max(...hs) + 8);
@@ -488,11 +525,11 @@ export const TEAM_COLUMNS = [
 export async function loadPrProgressTeamRows(pool, cycleNumber, back = 0, teamOf = null) {
   const { rows } = await pool.query(
     `WITH per AS (
-       SELECT cam.id AS campaign_id, cm.user_id, cc.cycle_start, cc.cycle_end
+       SELECT cam.id AS campaign_id, cm.user_id, cc.cycle_number, cc.cycle_start, cc.cycle_end
        FROM campaigns cam
        JOIN campaign_managers cm ON cm.campaign_id = cam.id
        JOIN LATERAL (${cyclePick(1, 2, 3)}) cc ON true
-       WHERE cam.status = 'active'
+       WHERE ${listedCampaignSql(2)}
      )
      SELECT u.id, u.full_name AS manager_name,
             count(DISTINCT per.campaign_id)::int AS campaigns,
@@ -505,23 +542,25 @@ export async function loadPrProgressTeamRows(pool, cycleNumber, back = 0, teamOf
             COALESCE(sum(dl.qty) FILTER (WHERE e.conversation_status = 'scheduled'), 0)::int AS scheduled_deliv,
             count(e.id) FILTER (WHERE e.conversation_status = 'awaiting_final_deliverables')::int AS awaiting,
             COALESCE(sum(dl.qty) FILTER (WHERE e.conversation_status = 'awaiting_final_deliverables'), 0)::int AS awaiting_deliv,
-            count(e.id) FILTER (WHERE fn_engagement_counted(e.id) AND e.completed_at IS NOT NULL
-              AND (e.completed_at AT TIME ZONE 'Asia/Kolkata')::date >= per.cycle_start
-              AND (e.completed_at AT TIME ZONE 'Asia/Kolkata')::date < per.cycle_end)::int AS completed,
-            COALESCE(sum(dl.qty) FILTER (WHERE fn_engagement_counted(e.id) AND e.completed_at IS NOT NULL
-              AND (e.completed_at AT TIME ZONE 'Asia/Kolkata')::date >= per.cycle_start
-              AND (e.completed_at AT TIME ZONE 'Asia/Kolkata')::date < per.cycle_end), 0)::int AS completed_deliv,
+            count(e.id) FILTER (WHERE counted.engagement_id IS NOT NULL)::int AS completed,
+            COALESCE(sum(dl.qty) FILTER (WHERE counted.engagement_id IS NOT NULL), 0)::int AS completed_deliv,
             (SELECT count(*) FROM deliverables d
                JOIN engagements e2 ON e2.id = d.engagement_id
                JOIN per p2 ON p2.campaign_id = e2.campaign_id AND p2.user_id = u.id
               WHERE e2.assigned_manager = u.id AND d.status <> 'posted'
                 AND e2.conversation_status::text NOT LIKE 'dropped%'
-                AND COALESCE(d.due_date, (e2.created_at AT TIME ZONE 'Asia/Kolkata')::date) < p2.cycle_start
+                AND fn_unfinished_in_balance(e2.campaign_id, e2.visit_completed_date, d.due_date, e2.created_at, p2.cycle_start, $2::date)
             )::int AS balance_prev
      FROM users u
      LEFT JOIN per ON per.user_id = u.id
      LEFT JOIN engagements e ON e.campaign_id = per.campaign_id AND e.assigned_manager = u.id
-       AND (e.created_at AT TIME ZONE 'Asia/Kolkata')::date < per.cycle_end
+       AND ((e.created_at AT TIME ZONE 'Asia/Kolkata')::date < per.cycle_end
+            OR EXISTS (SELECT 1 FROM fn_campaign_counted_cycles(per.campaign_id) late
+                       WHERE late.engagement_id = e.id AND late.cycle_number = per.cycle_number))
+     LEFT JOIN LATERAL (
+       SELECT r.engagement_id FROM fn_campaign_counted_cycles(per.campaign_id) r
+       WHERE r.engagement_id = e.id AND r.cycle_number = per.cycle_number
+     ) counted ON true
      LEFT JOIN LATERAL (
        SELECT COALESCE(sum(d.quantity), 0) AS qty FROM deliverables d WHERE d.engagement_id = e.id
      ) dl ON true

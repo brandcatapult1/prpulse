@@ -1,3 +1,4 @@
+import { cycleNoteLabel } from './cycleNotes.mjs';
 import { estimateReach } from './reachEstimate.mjs';
 import PDFDocument from 'pdfkit';
 
@@ -219,7 +220,8 @@ export async function buildCycleReportPdf({ report, logoUrl }) {
 
     const completedLabel = collab.completed_at_ist ? formatIstDate(collab.completed_at_ist) : null;
     if (completedLabel) {
-      doc.font('Helvetica').fontSize(9).fillColor('#667085').text(`Completed ${completedLabel}`, left, blockTop + 2, {
+      const note = cycleNoteLabel(collab.cycle_note);
+      doc.font('Helvetica').fontSize(9).fillColor('#667085').text(`Completed ${completedLabel}${note ? ` · ${note}` : ''}`, left, blockTop + 2, {
         width: contentWidth,
         align: 'right',
       });

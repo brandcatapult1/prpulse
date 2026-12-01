@@ -8,7 +8,8 @@ import { CampaignKanbanBoard } from '../components/campaign/CampaignKanbanBoard.
 import { CampaignQuickEditDrawer } from '../components/campaign/CampaignQuickEditDrawer.jsx';
 import { CampaignMetricTiles } from '../components/campaign/CampaignMetricTiles.jsx';
 import { CampaignCycleIndicator } from '../components/campaign/CampaignCycleIndicator.jsx';
-import { CampaignEditDrawer, CampaignTagSummary } from '../components/campaign/CampaignEditDrawer.jsx';
+import { CampaignTagSummary } from '../components/campaign/CampaignEditDrawer.jsx';
+import { CampaignFormDrawer } from '../components/campaign/AddCampaignModal.jsx';
 import { AddCreatorsDrawer } from '../components/campaign/AddCreatorsDrawer.jsx';
 import { CampaignFilterBar, CAMPAIGN_EMPTY_FILTERS } from '../components/campaign/CampaignFilterBar.jsx';
 import { filterCampaignEngagements } from '../lib/campaignBoardFilters.js';
@@ -459,13 +460,14 @@ export function CampaignViewPage() {
         }}
       />
 
-      <CampaignEditDrawer
+      <CampaignFormDrawer
         campaign={campaign}
         open={editOpen}
         onClose={() => setEditOpen(false)}
         onSaved={(saved) => {
           setCampaign(saved);
           setEditOpen(false);
+          showActionToast('Campaign saved', null);
         }}
       />
 

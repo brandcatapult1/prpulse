@@ -10,10 +10,12 @@ import {
   adjustMonthlyCampaignTermMonths,
 } from './campaignCycles.mjs';
 import { todayIst } from './constants.mjs';
-import { isAdmin, assertCreatorAssignedForCampaignManager } from './permissions.mjs';
+import { assertCreatorAssignedForCampaignManager } from './permissions.mjs';
+import { checkStructureChange, loadCampaignEditState, rebuildCampaignCycles } from './campaignEditRules.mjs';
 
 const SCALAR_FIELDS = new Set([
   'campaign_name',
+  'brand_id',
   'status',
   'target_collaborations',
   'term_months',
@@ -44,6 +46,14 @@ export function parseCampaignPatch(body) {
       const name = trimOrNull(input[key]);
       if (!name) throw Object.assign(new Error('Campaign name cannot be empty'), { status: 400 });
       scalars[key] = name;
+      continue;
+    }
+
+    if (key === 'brand_id') {
+      if (!/^[0-9a-f-]{36}$/i.test(String(input[key] ?? ''))) {
+        throw Object.assign(new Error('Select a brand'), { status: 400 });
+      }
+      scalars[key] = String(input[key]);
       continue;
     }
 
@@ -146,7 +156,7 @@ export async function loadCampaignManagers(client, campaignId) {
 
 export async function loadCampaignDetail(client, campaignId) {
   const { rows } = await client.query(
-    `SELECT cam.*, b.brand_name
+    `SELECT cam.*, cam.start_date::text AS start_date, cam.end_date::text AS end_date, b.brand_name
      FROM campaigns cam
      JOIN brands b ON b.id = cam.brand_id
      WHERE cam.id = $1`,
@@ -160,7 +170,7 @@ export async function loadCampaignDetail(client, campaignId) {
   if (materialized) {
     await client.query('SELECT recompute_campaign_metrics($1::uuid)', [campaignId]);
     const refreshed = await client.query(
-      `SELECT cam.*, b.brand_name
+      `SELECT cam.*, cam.start_date::text AS start_date, cam.end_date::text AS end_date, b.brand_name
        FROM campaigns cam
        JOIN brands b ON b.id = cam.brand_id
        WHERE cam.id = $1`,
@@ -175,6 +185,7 @@ export async function loadCampaignDetail(client, campaignId) {
   const cycles = await listCampaignCycles(client, campaignId);
   const current_cycle = pickCurrentCycle(cycles, todayIst());
   const managers = await loadCampaignManagers(client, campaignId);
+  const edit_state = await loadCampaignEditState(client, campaignId);
 
   return {
     ...campaign,
@@ -183,6 +194,7 @@ export async function loadCampaignDetail(client, campaignId) {
     cycles,
     current_cycle,
     managers,
+    edit_state,
   };
 }
 
@@ -198,8 +210,9 @@ export async function applyCampaignPatch(client, campaignId, body, actor = null)
   const patch = parseCampaignPatch(body);
 
   const existing = await client.query(
-    `SELECT campaign_type, term_months, target_collaborations, start_date
-     FROM campaigns WHERE id = $1`,
+    `SELECT brand_id, campaign_type, term_months, target_collaborations,
+            start_date::text AS start_date, end_date::text AS end_date
+     FROM campaigns WHERE id = $1 FOR UPDATE`,
     [campaignId],
   );
   if (!existing.rows[0]) {
@@ -207,31 +220,25 @@ export async function applyCampaignPatch(client, campaignId, body, actor = null)
   }
 
   const current = existing.rows[0];
+  const structure = await checkStructureChange(client, campaignId, current, patch.scalars, actor);
   const effectiveType = patch.scalars.campaign_type ?? current.campaign_type;
   const effectiveTermMonths = Object.prototype.hasOwnProperty.call(patch.scalars, 'term_months')
     ? patch.scalars.term_months
     : current.term_months;
 
-  if (Object.prototype.hasOwnProperty.call(patch.scalars, 'term_months')) {
-    const oldMonths = current.term_months != null ? Number(current.term_months) : null;
-    const newMonths = patch.scalars.term_months != null ? Number(patch.scalars.term_months) : null;
-    if (newMonths !== oldMonths) {
-      if (!isAdmin(actor?.role)) {
-        throw Object.assign(new Error('Only admins can change the number of months'), { status: 403 });
-      }
-      await adjustMonthlyCampaignTermMonths(
-        client,
-        { id: campaignId, ...current },
-        newMonths,
-      );
-    }
+  // Same type and start: add or remove months at the end (completed work blocks removal).
+  // When the type or start changes, the cycles are rebuilt after the update instead.
+  if (structure.monthsChanged && !structure.rebuild && effectiveType === 'monthly') {
+    await adjustMonthlyCampaignTermMonths(
+      client,
+      { id: campaignId, ...current },
+      Number(patch.scalars.term_months),
+    );
   }
 
-  if (Object.prototype.hasOwnProperty.call(patch.scalars, 'target_collaborations')) {
-    assertMonthlyTermMonths(effectiveType, effectiveTermMonths);
-  }
   if (
-    Object.prototype.hasOwnProperty.call(patch.scalars, 'term_months')
+    Object.prototype.hasOwnProperty.call(patch.scalars, 'target_collaborations')
+    || Object.prototype.hasOwnProperty.call(patch.scalars, 'term_months')
     || Object.prototype.hasOwnProperty.call(patch.scalars, 'campaign_type')
   ) {
     assertMonthlyTermMonths(effectiveType, effectiveTermMonths);
@@ -285,6 +292,13 @@ export async function applyCampaignPatch(client, campaignId, body, actor = null)
     );
   }
 
+  if (structure.rebuild) {
+    await rebuildCampaignCycles(client, campaignId, { keepTargets: patch.scalars.campaign_type === undefined });
+  } else if (structure.projectEnd) {
+    await client.query('UPDATE campaign_cycles SET cycle_end = $2::date + 1 WHERE campaign_id = $1 AND cycle_number = 1',
+      [campaignId, structure.projectEnd]);
+  }
+
   // A changed target applies to the current and later cycles; earlier cycles keep their own target.
   // (Compared with the old value so that unrelated edits, which resend the target, change nothing.)
   if (
@@ -326,6 +340,8 @@ export async function applyCampaignPatch(client, campaignId, body, actor = null)
   if (
     Object.prototype.hasOwnProperty.call(patch.scalars, 'target_collaborations')
     || Object.prototype.hasOwnProperty.call(patch.scalars, 'term_months')
+    || structure.rebuild
+    || structure.projectEnd
   ) {
     await client.query('SELECT recompute_campaign_metrics($1::uuid)', [campaignId]);
   }

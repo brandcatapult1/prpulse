@@ -14,6 +14,7 @@ import {
   validateCampaignTarget,
   validateTermMonths,
 } from '../../lib/campaignTypes.js';
+import { toDateInputValue } from '../../lib/dates.js';
 
 function emptyForm(defaultManagerIds = []) {
   return {
@@ -30,12 +31,61 @@ function emptyForm(defaultManagerIds = []) {
   };
 }
 
+/** The saved values of a campaign, in the shape the form edits. */
+function formFromCampaign(campaign) {
+  return {
+    campaign_name: campaign.campaign_name ?? '',
+    brand_id: campaign.brand_id ?? '',
+    campaign_type: campaign.campaign_type ?? '',
+    start_date: toDateInputValue(campaign.start_date),
+    end_date: toDateInputValue(campaign.end_date),
+    term_months: campaign.term_months != null ? String(campaign.term_months) : '',
+    target_collaborations: campaign.target_collaborations != null ? String(campaign.target_collaborations) : '',
+    status: campaign.status ?? 'draft',
+    manager_ids: (campaign.managers ?? []).map((m) => String(m.id)),
+    tag_ids: (campaign.tags ?? []).map((t) => t.id),
+  };
+}
+
+const idList = (ids) => ids.map(String).sort().join(',');
+
+/** Only what differs from the saved campaign, so an unrelated edit never touches dates or managers. */
+function changedFields(form, saved) {
+  const body = {};
+  if (form.campaign_name.trim() !== saved.campaign_name) body.campaign_name = form.campaign_name.trim();
+  if (form.brand_id !== saved.brand_id) body.brand_id = form.brand_id;
+  if (form.campaign_type !== saved.campaign_type) body.campaign_type = form.campaign_type;
+  if (form.start_date !== saved.start_date) body.start_date = form.start_date || null;
+  if (form.campaign_type === 'project' && form.end_date !== saved.end_date) body.end_date = form.end_date || null;
+  if (form.campaign_type === 'monthly' && form.term_months !== saved.term_months) {
+    body.term_months = parseTermMonthsInput(form.term_months);
+  }
+  if (form.target_collaborations !== saved.target_collaborations) {
+    body.target_collaborations = parseTargetCollaborationsInput(form.target_collaborations);
+  }
+  if (form.status !== saved.status) body.status = form.status;
+  if (idList(form.manager_ids) !== idList(saved.manager_ids)) body.manager_ids = form.manager_ids;
+  if (idList(form.tag_ids) !== idList(saved.tag_ids)) body.tag_ids = form.tag_ids;
+  return body;
+}
+
+const CREATE_STATUSES = ['draft', 'active'];
+const EDIT_STATUSES = ['draft', 'active', 'paused', 'completed', 'archived'];
+const ONLY_SENIOR = 'Only Admins and Senior Managers can change this';
+
+function LockNote({ text }) {
+  return text ? <p className="mt-1 text-[10px] text-ink-tertiary">{text}</p> : null;
+}
+
 function FieldLabel({ children }) {
   return <span className="text-2xs font-medium text-ink-secondary">{children}</span>;
 }
 
-export function AddCampaignModal({ open, onClose, onCreated }) {
+/** One form for creating and editing: pass `campaign` to edit it (values filled in from what is saved). */
+export function CampaignFormDrawer({ open, onClose, onCreated, campaign = null, onSaved }) {
   const { user } = useAuth();
+  const editing = Boolean(campaign);
+  const saved = editing ? formFromCampaign(campaign) : null;
   const [form, setForm] = useState(() => emptyForm());
   const [brands, setBrands] = useState([]);
   const [managers, setManagers] = useState([]);
@@ -46,16 +96,38 @@ export function AddCampaignModal({ open, onClose, onCreated }) {
   const [tagOptions, setTagOptions] = useState([]);
 
   const isMonthly = form.campaign_type === 'monthly';
-  const scheduleError = validateCampaignSchedule(form);
-  const startError = form.start_date ? null : 'Start date is required';
+
+  // Editing rules (the server enforces the same ones).
+  const isAdminUser = user?.role === 'admin';
+  const isSenior = isAdminUser || user?.role === 'senior_manager';
+  const creators = campaign?.edit_state?.creator_count ?? 0;
+  const counted = campaign?.edit_state?.counted_count ?? 0;
+  const fixedByCreators = (value) => (!editing ? null
+    : !isSenior ? ONLY_SENIOR
+      : creators > 0 && value ? 'Locked: creators have already been added to this campaign' : null);
+  const brandLock = fixedByCreators(saved?.brand_id);
+  const typeLock = fixedByCreators(saved?.campaign_type);
+  const startLock = !editing ? null
+    : !isSenior ? ONLY_SENIOR
+      : counted > 0 && saved.start_date ? 'Locked: a collaboration has already counted on this campaign' : null;
+  const endLock = editing && !isSenior ? ONLY_SENIOR : null;
+  const monthsLock = editing && !isAdminUser ? 'Only an Admin can change the number of months' : null;
+  const monthlyBlocked = editing && !isAdminUser && saved.campaign_type !== 'monthly';
+
+  // An older campaign saved without a type or dates can still be edited without filling them in.
+  const scheduleTouched = !editing
+    || ['campaign_type', 'start_date', 'end_date'].some((key) => form[key] !== saved[key]);
+  const scheduleRequired = scheduleTouched || Boolean(saved?.campaign_type && saved?.start_date);
+  const scheduleError = scheduleRequired ? validateCampaignSchedule(form) : null;
+  const startError = form.start_date || !scheduleRequired ? null : 'Start date is required';
   let endError = null;
-  if (!isMonthly) {
+  if (!isMonthly && scheduleRequired) {
     if (!form.end_date) endError = 'End date is required for one-time projects';
     else if (form.start_date && form.end_date < form.start_date) endError = 'End date must be on or after the start date';
   }
   const showErr = (msg) => (submitted && msg ? <p className="mt-1 text-2xs text-red-700">{msg}</p> : null);
   const targetError = validateCampaignTarget(form);
-  const termMonthsError = validateTermMonths(form);
+  const termMonthsError = monthsLock ? null : validateTermMonths(form);
   const canSave =
     form.campaign_name.trim()
     && form.brand_id
@@ -67,7 +139,7 @@ export function AddCampaignModal({ open, onClose, onCreated }) {
   useEffect(() => {
     if (!open) return;
     const defaultManagerIds = user?.id ? [user.id] : [];
-    setForm(emptyForm(defaultManagerIds));
+    setForm(campaign ? formFromCampaign(campaign) : emptyForm(defaultManagerIds));
     setError(null);
     setSubmitted(false);
     setLoading(true);
@@ -83,6 +155,8 @@ export function AddCampaignModal({ open, onClose, onCreated }) {
         const list = Array.isArray(managerData) ? managerData : [];
         setManagers(list);
         setForm((f) => {
+          // When editing, keep the saved managers (including any no longer assignable).
+          if (campaign) return f;
           const validIds = new Set(list.map((m) => String(m.id)));
           const kept = f.manager_ids.filter((id) => validIds.has(String(id)));
           if (kept.length > 0) return { ...f, manager_ids: kept };
@@ -93,7 +167,7 @@ export function AddCampaignModal({ open, onClose, onCreated }) {
         });
       })
       .finally(() => setLoading(false));
-  }, [open, user?.id]);
+  }, [open, user?.id, campaign]);
 
   function setType(nextType) {
     setForm((f) => ({
@@ -123,6 +197,16 @@ export function AddCampaignModal({ open, onClose, onCreated }) {
     setSaving(true);
     setError(null);
     try {
+      if (editing) {
+        const body = changedFields(form, saved);
+        if (Object.keys(body).length === 0) {
+          onClose();
+          return;
+        }
+        onSaved?.(await campaignsApi.update(campaign.id, body));
+        onClose();
+        return;
+      }
       const created = await campaignsApi.create({
         campaign_name: form.campaign_name.trim(),
         brand_id: form.brand_id,
@@ -136,7 +220,7 @@ export function AddCampaignModal({ open, onClose, onCreated }) {
       onCreated?.(created);
       onClose();
     } catch (err) {
-      setError(err.message ?? 'Could not create campaign');
+      setError(err.message ?? (editing ? 'Could not save the campaign' : 'Could not create campaign'));
     } finally {
       setSaving(false);
     }
@@ -145,7 +229,7 @@ export function AddCampaignModal({ open, onClose, onCreated }) {
   return (
     <Drawer
       open={open}
-      title="New campaign"
+      title={editing ? 'Edit campaign' : 'New campaign'}
       onClose={onClose}
       mobileSheet
       footer={
@@ -154,7 +238,7 @@ export function AddCampaignModal({ open, onClose, onCreated }) {
             Cancel
           </button>
           <button type="button" className="btn-primary" onClick={handleSave} disabled={saving}>
-            {saving ? 'Creating…' : 'Create campaign'}
+            {editing ? (saving ? 'Saving…' : 'Save changes') : (saving ? 'Creating…' : 'Create campaign')}
           </button>
         </div>
       }
@@ -192,11 +276,15 @@ export function AddCampaignModal({ open, onClose, onCreated }) {
             </p>
           ) : (
             <select
-              className={`input-field mt-1 ${submitted && !form.brand_id ? 'input-error' : ''}`}
+              className={`input-field mt-1 ${submitted && !form.brand_id ? 'input-error' : ''} ${brandLock ? 'opacity-60' : ''}`}
+              disabled={Boolean(brandLock)}
               value={form.brand_id}
               onChange={(e) => setForm((f) => ({ ...f, brand_id: e.target.value }))}
             >
               <option value="">Select brand…</option>
+              {editing && campaign.brand_id && !brands.some((b) => b.id === campaign.brand_id) && (
+                <option value={campaign.brand_id}>{campaign.brand_name}</option>
+              )}
               {brands.map((b) => (
                 <option key={b.id} value={b.id}>
                   {b.brand_name}
@@ -205,6 +293,7 @@ export function AddCampaignModal({ open, onClose, onCreated }) {
             </select>
           )}
           {showErr(form.brand_id ? null : 'Select a brand')}
+          <LockNote text={brandLock} />
         </label>
 
         <div>
@@ -215,7 +304,8 @@ export function AddCampaignModal({ open, onClose, onCreated }) {
                 key={value}
                 type="button"
                 onClick={() => setType(value)}
-                className={`flex-1 rounded px-2 py-1.5 text-2xs font-medium transition-colors ${
+                disabled={Boolean(typeLock) || (value === 'monthly' && monthlyBlocked)}
+                className={`flex-1 rounded px-2 py-1.5 text-2xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
                   form.campaign_type === value
                     ? 'bg-ink text-white'
                     : 'text-ink-secondary hover:text-ink'
@@ -225,6 +315,7 @@ export function AddCampaignModal({ open, onClose, onCreated }) {
               </button>
             ))}
           </div>
+          <LockNote text={typeLock ?? (monthlyBlocked ? 'Only an Admin can change a campaign to monthly' : null)} />
         </div>
 
         <div className={isMonthly ? 'block' : 'grid grid-cols-2 gap-3'}>
@@ -232,23 +323,27 @@ export function AddCampaignModal({ open, onClose, onCreated }) {
             <FieldLabel>Start date</FieldLabel>
             <input
               type="date"
-              className={`input-field mt-1 ${submitted && startError ? 'input-error' : ''}`}
+              className={`input-field mt-1 ${submitted && startError ? 'input-error' : ''} ${startLock ? 'opacity-60' : ''}`}
+              disabled={Boolean(startLock)}
               value={form.start_date}
               onChange={(e) => setForm((f) => ({ ...f, start_date: e.target.value }))}
             />
             {showErr(startError)}
+            <LockNote text={startLock ?? (editing && form.start_date !== saved.start_date ? 'Saving rebuilds the report cycles from this date' : null)} />
           </label>
           {!isMonthly && (
             <label className="block">
               <FieldLabel>End date</FieldLabel>
               <input
                 type="date"
-                className={`input-field mt-1 ${submitted && endError ? 'input-error' : ''}`}
+                className={`input-field mt-1 ${submitted && endError ? 'input-error' : ''} ${endLock ? 'opacity-60' : ''}`}
+                disabled={Boolean(endLock)}
                 min={form.start_date || undefined}
                 value={form.end_date}
                 onChange={(e) => setForm((f) => ({ ...f, end_date: e.target.value }))}
               />
               {showErr(endError)}
+              <LockNote text={endLock} />
             </label>
           )}
         </div>
@@ -266,18 +361,21 @@ export function AddCampaignModal({ open, onClose, onCreated }) {
             <div className={`mt-1.5 max-h-32 space-y-1 overflow-y-auto rounded-md border p-2 ${submitted && form.manager_ids.length === 0 ? 'border-red-500' : 'border-line/80'}`}>
               {managers.map((m) => {
                 const checked = form.manager_ids.some((id) => String(id) === String(m.id));
+                const isSelf = String(m.id) === String(user?.id);
+                const lockedSelf = editing && isSelf && user?.role === 'campaign_manager';
                 return (
                   <label
                     key={m.id}
-                    className="flex cursor-pointer items-center gap-2 rounded px-1 py-0.5 text-2xs text-ink hover:bg-canvas/80"
+                    className={`flex items-center gap-2 rounded px-1 py-0.5 text-2xs text-ink ${lockedSelf ? 'opacity-70' : 'cursor-pointer hover:bg-canvas/80'}`}
                   >
                     <input
                       type="checkbox"
                       className="rounded border-line text-brand focus:ring-brand/30"
                       checked={checked}
+                      disabled={lockedSelf}
                       onChange={() => toggleManager(m.id)}
                     />
-                    <span>{m.full_name}</span>
+                    <span>{m.full_name}{editing && isSelf ? ' (you)' : ''}</span>
                   </label>
                 );
               })}
@@ -296,12 +394,14 @@ export function AddCampaignModal({ open, onClose, onCreated }) {
               type="number"
               min="1"
               step="1"
-              className={`input-field mt-1 ${submitted && termMonthsError ? 'input-error' : ''}`}
+              className={`input-field mt-1 ${submitted && termMonthsError ? 'input-error' : ''} ${monthsLock ? 'opacity-60' : ''}`}
+              disabled={Boolean(monthsLock)}
               value={form.term_months}
               onChange={(e) => setForm((f) => ({ ...f, term_months: e.target.value }))}
               placeholder="e.g. 6"
             />
-            {(submitted || false) && termMonthsError && (
+            <LockNote text={monthsLock} />
+            {submitted && termMonthsError && (
               <p className="mt-1 text-2xs text-red-700">{termMonthsError}</p>
             )}
           </label>
@@ -329,8 +429,9 @@ export function AddCampaignModal({ open, onClose, onCreated }) {
             value={form.status}
             onChange={(e) => setForm((f) => ({ ...f, status: e.target.value }))}
           >
-            <option value="draft">Draft</option>
-            <option value="active">Active</option>
+            {(editing ? EDIT_STATUSES : CREATE_STATUSES).map((value) => (
+              <option key={value} value={value}>{value.charAt(0).toUpperCase() + value.slice(1)}</option>
+            ))}
           </select>
         </label>
 
@@ -343,6 +444,7 @@ export function AddCampaignModal({ open, onClose, onCreated }) {
             <TagSelectChips
               tags={tagOptions}
               allowedTypes={['campaign']}
+              appliedTags={campaign?.tags ?? []}
               selectedIds={form.tag_ids}
               onChange={(tag_ids) => setForm((f) => ({ ...f, tag_ids }))}
             />
@@ -352,3 +454,5 @@ export function AddCampaignModal({ open, onClose, onCreated }) {
     </Drawer>
   );
 }
+
+export const AddCampaignModal = CampaignFormDrawer;

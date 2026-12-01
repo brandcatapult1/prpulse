@@ -25,6 +25,7 @@
     "db:test:campaign-term-months": "node db/tests/campaign-term-months.test.mjs",
     "db:test:campaign-manager-status": "node db/tests/campaign-manager-status.test.mjs",
     "db:test:cycle-grace-rules": "node db/tests/cycle-grace-rules.test.mjs",
+    "db:test:campaign-edit-rules": "node db/tests/campaign-edit-rules.test.mjs",
     "db:seed:stats-demo": "node scripts/seed-creator-stats-demo.mjs",
     "db:seed:stats-demo:reset": "node scripts/seed-creator-stats-demo.mjs --reset",
     "db:seed:demo": "node scripts/seed-demo.mjs",

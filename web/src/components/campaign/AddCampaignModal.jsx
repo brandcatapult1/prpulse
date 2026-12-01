@@ -169,13 +169,10 @@ export function CampaignFormDrawer({ open, onClose, onCreated, campaign = null, 
       .finally(() => setLoading(false));
   }, [open, user?.id, campaign]);
 
+  // Keep the end date and months while switching, so switching back loses nothing.
+  // Only the fields that belong to the chosen type are shown, checked and saved.
   function setType(nextType) {
-    setForm((f) => ({
-      ...f,
-      campaign_type: nextType,
-      end_date: nextType === 'monthly' ? '' : f.end_date,
-      term_months: nextType === 'monthly' ? f.term_months : '',
-    }));
+    setForm((f) => ({ ...f, campaign_type: nextType }));
   }
 
   function toggleManager(managerId) {

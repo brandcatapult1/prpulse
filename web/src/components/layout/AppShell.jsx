@@ -5,6 +5,7 @@ import { SidebarBrand } from './SidebarBrand.jsx';
 import { NavSidebarContent } from './NavSidebarContent.jsx';
 import { MobileNavDrawer } from './MobileNavDrawer.jsx';
 import { NotificationToasts } from './NotificationToasts.jsx';
+import { SystemAlertsPrompt } from './SystemAlertsPrompt.jsx';
 import { useOrgLogo } from '../../hooks/useOrgLogo.js';
 
 function MenuIcon() {
@@ -81,6 +82,7 @@ export function AppShell({ onAddContact }) {
           </div>
         </header>
         <main className="p-4 md:p-5">
+          <SystemAlertsPrompt key={user?.id} />
           <Outlet />
         </main>
       </div>

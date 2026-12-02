@@ -218,7 +218,7 @@ export const registrationsApi = {
 };
 
 export const notificationsApi = {
-  unseen: () => api('/notifications'),
+  unseen: ({ background = false } = {}) => api(background ? '/notifications?background=1' : '/notifications'),
 };
 
 export const brandsApi = {

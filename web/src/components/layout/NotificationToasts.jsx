@@ -1,13 +1,21 @@
 import { useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { notificationsApi } from '../../lib/api.js';
+import { showSystemAlert, systemAlertsPermission } from '../../lib/systemAlerts.js';
 
 const POLL_MS = 30_000;
 const VISIBLE_MS = 10_000;
 
-/** Toasts for events from other people (campaign completed, new signup…); each disappears after 10 seconds. */
+/**
+ * Toasts for events from other people (campaign completed, new signup…); each disappears after 10 seconds.
+ * The pending-work reminder is also sent as a system notification when the user has allowed it.
+ */
 export function NotificationToasts() {
   const [items, setItems] = useState([]);
   const timers = useRef(new Map());
+  const navigate = useNavigate();
+  const goTo = useRef(navigate);
+  goTo.current = navigate;
 
   const dismiss = (id) => {
     clearTimeout(timers.current.get(id));
@@ -18,12 +26,15 @@ export function NotificationToasts() {
   useEffect(() => {
     let stopped = false;
     const poll = async () => {
-      if (document.hidden) return;
+      // A hidden tab only asks when it can raise a system notification.
+      const background = document.hidden;
+      if (background && systemAlertsPermission() !== 'granted') return;
       try {
-        const fresh = await notificationsApi.unseen();
+        const fresh = await notificationsApi.unseen({ background });
         if (stopped || !Array.isArray(fresh) || fresh.length === 0) return;
         setItems((list) => [...list, ...fresh.filter((n) => !list.some((x) => x.id === n.id))]);
         for (const n of fresh) {
+          if (n.kind === 'reminder') showSystemAlert(n.message, () => goTo.current('/'));
           timers.current.set(n.id, setTimeout(() => dismiss(n.id), VISIBLE_MS));
         }
       } catch {

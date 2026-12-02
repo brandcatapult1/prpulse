@@ -12,12 +12,24 @@ export function systemAlertsPermission() {
   return systemAlertsSupported() ? window.Notification.permission : 'unsupported';
 }
 
+let current = null;
+
+/** Takes down a notification that is still on screen. */
+export function closeSystemAlert() {
+  current?.close();
+  current = null;
+}
+
 /** Returns false when the browser would not show it, so the in-app toast is all the user gets. */
-export function showSystemAlert(message, onClick) {
+export function showSystemAlert(message, onClick, { stay = false } = {}) {
   if (systemAlertsPermission() !== 'granted') return false;
   try {
     // One tag: a newer reminder replaces the older one instead of stacking up.
-    const alert = new window.Notification('PR Pulse', { body: message, tag: 'prpulse-reminder', renotify: true });
+    // `stay` asks the browser to keep it on screen until the user closes it; the computer's own settings can override.
+    const alert = new window.Notification('PR Pulse', {
+      body: message, tag: 'prpulse-reminder', renotify: true, requireInteraction: stay,
+    });
+    current = alert;
     alert.onclick = () => {
       window.focus();
       alert.close();

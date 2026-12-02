@@ -34,7 +34,7 @@ export function NotificationToasts() {
         if (stopped || !Array.isArray(fresh) || fresh.length === 0) return;
         setItems((list) => [...list, ...fresh.filter((n) => !list.some((x) => x.id === n.id))]);
         for (const n of fresh) {
-          if (n.kind === 'reminder') showSystemAlert(n.message, () => goTo.current('/'));
+          if (n.kind === 'reminder') showSystemAlert(n.message, () => goTo.current('/'), { stay: true });
           timers.current.set(n.id, setTimeout(() => dismiss(n.id), VISIBLE_MS));
         }
       } catch {

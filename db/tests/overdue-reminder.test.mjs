@@ -9,7 +9,7 @@ import { pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
 import pg from 'pg';
 import dotenv from 'dotenv';
-import { countPendingWork, isReminderTime, takeReminder } from '../../server/src/lib/overdueReminder.mjs';
+import { countPendingWork, isReminderTime, pendingWork, takeReminder } from '../../server/src/lib/overdueReminder.mjs';
 import { loadDashboardWorkspace } from '../../server/src/lib/dashboardWorkspace.mjs';
 
 dotenv.config();
@@ -106,6 +106,9 @@ try {
     : Boolean(r.engagement.visit_completed_date) && day(r.engagement.visit_completed_date) <= threeDaysAgo));
   equal({ followUps: dashboard.todaysTasks.length, deliverables: dueRows.length }, counts, 'matches the Dashboard');
 
+  equal((await pendingWork(pool, manager)).message, '4 follow-ups and 4 deliverables pending', 'bar message');
+  equal((await pendingWork(pool, idle)).message, null, 'no bar when nothing is pending');
+  equal((await pendingWork(pool, admin)).message, null, 'no bar for admins');
   const noon = ist('2026-12-02T12:00:00');
   const later = (hours) => new Date(noon.getTime() + hours * 3600000);
   equal(await takeReminder(pool, admin, noon), null, 'admins get none');

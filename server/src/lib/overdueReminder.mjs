@@ -91,6 +91,14 @@ export function reminderMessage({ followUps, deliverables }) {
   return `${parts.join(' and ')} pending`;
 }
 
+/** What is pending for this user now; message is null when there is nothing, or the role gets no reminders. */
+export async function pendingWork(pool, user) {
+  const counts = REMINDER_ROLES.includes(user.role)
+    ? await countPendingWork(pool, user.id)
+    : { followUps: 0, deliverables: 0 };
+  return { ...counts, message: counts.followUps || counts.deliverables ? reminderMessage(counts) : null };
+}
+
 /** The reminder to show this user now, or null. Claiming it starts the next 3-hour wait. */
 export async function takeReminder(pool, user, now = new Date()) {
   if (!REMINDER_ROLES.includes(user.role) || !isReminderTime(now)) return null;

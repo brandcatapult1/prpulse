@@ -1,5 +1,12 @@
 import { buildContactListSearchParams, buildPopulationListSearchParams } from './contactListParams.js';
 
+/** Sent after a successful save, so figures such as the pending-work bar can refresh at once. */
+export const DATA_CHANGED_EVENT = 'prpulse:data-changed';
+
+function announceChange(method) {
+  if (method && method.toUpperCase() !== 'GET') window.dispatchEvent(new Event(DATA_CHANGED_EVENT));
+}
+
 export async function api(path, options = {}) {
   const res = await fetch(`/api${path}`, {
     credentials: 'include',
@@ -13,6 +20,7 @@ export async function api(path, options = {}) {
     err.data = body;
     throw err;
   }
+  announceChange(options.method);
   if (res.status === 204) return null;
   return res.json();
 }
@@ -219,6 +227,7 @@ export const registrationsApi = {
 
 export const notificationsApi = {
   unseen: ({ background = false } = {}) => api(background ? '/notifications?background=1' : '/notifications'),
+  pending: () => api('/notifications/pending'),
 };
 
 export const brandsApi = {

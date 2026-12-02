@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { pool } from '../db.mjs';
 import { requireAuth } from '../middleware/auth.mjs';
-import { takeReminder } from '../lib/overdueReminder.mjs';
+import { pendingWork, takeReminder } from '../lib/overdueReminder.mjs';
 
 export const notificationsRouter = Router();
 
@@ -37,5 +37,14 @@ notificationsRouter.get('/', requireAuth, async (req, res) => {
     res.json(items);
   } catch (err) {
     res.status(503).json({ error: err.message ?? 'Could not load notifications' });
+  }
+});
+
+/** For the fixed bar: what is pending right now, at any hour. Changes nothing. */
+notificationsRouter.get('/pending', requireAuth, async (req, res) => {
+  try {
+    res.json(await pendingWork(pool, req.user));
+  } catch (err) {
+    res.status(503).json({ error: err.message ?? 'Could not load pending work' });
   }
 });

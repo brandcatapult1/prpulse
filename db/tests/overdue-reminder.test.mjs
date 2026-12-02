@@ -52,13 +52,13 @@ const finished = await addCampaign('Rem done', 'completed');
 const [{ d: today }] = await q("SELECT (now() AT TIME ZONE 'Asia/Kolkata')::date::text AS d");
 
 let n = 0;
-async function addWork({ campaign = active, owner = manager, status = 'in_conversation', followUp = null, visit = null, deliverables = [] }) {
+async function addWork({ campaign = active, owner = manager, status = 'in_conversation', followUp = null, visit = null, visited = null, deliverables = [] }) {
   n += 1;
   const [contact] = await q("INSERT INTO contacts (full_name, mobile_number, source) VALUES ($1,$2,'manual_entry') RETURNING id",
     [`Rem ${n} ${stamp}`, `+9194${stamp}${String(n).padStart(2, '0')}`]);
-  const [e] = await q(`INSERT INTO engagements (contact_id, campaign_id, assigned_manager, conversation_status, next_follow_up_date, visit_date, last_contact_date)
-    VALUES ($1,$2,$3,$4, $6::date + $5::int, $6::date + $7::int, $6::date) RETURNING id`,
-    [contact.id, campaign, owner.id, status, followUp, today, visit]);
+  const [e] = await q(`INSERT INTO engagements (contact_id, campaign_id, assigned_manager, conversation_status, next_follow_up_date, visit_date, last_contact_date, visit_completed_date)
+    VALUES ($1,$2,$3,$4, $6::date + $5::int, $6::date + $7::int, $6::date, $6::date + $8::int) RETURNING id`,
+    [contact.id, campaign, owner.id, status, followUp, today, visit, visited]);
   for (const d of deliverables) {
     await q(`INSERT INTO deliverables (engagement_id, deliverable_type, quantity, status, due_date, content_link)
       VALUES ($1,'reel',1,$2, $4::date + $3::int, $5)`,
@@ -83,8 +83,13 @@ try {
   await addWork({ followUp: -1, deliverables: [{ due: -2, status: 'posted', link: 'https://www.instagram.com/reel/x/' }] });
   await addWork({ status: 'dropped_not_interested', deliverables: [{ due: -2 }] });
 
+  // no due date: counts from 3 days after the visit
+  await addWork({ status: 'awaiting_final_deliverables', visited: -3, deliverables: [{}] });
+  await addWork({ status: 'awaiting_final_deliverables', visited: -10, deliverables: [{}, { due: 4 }] });
+  await addWork({ status: 'awaiting_final_deliverables', visited: -2, deliverables: [{}] });
+
   const counts = await countPendingWork(pool, manager.id);
-  equal(counts, { followUps: 4, deliverables: 2 }, 'counts');
+  equal(counts, { followUps: 4, deliverables: 4 }, 'counts');
 
   // Same data through the Dashboard's own code.
   const bundle = path.join(scratch, 'dashboard.mjs');
@@ -93,7 +98,12 @@ try {
   const workspace = JSON.parse(JSON.stringify(await loadDashboardWorkspace(pool, manager.id, manager.id, manager.role)));
   const byEngagement = workspace.deliverables_by_engagement ?? workspace.deliverablesByEngagement ?? workspace.deliverables;
   const dashboard = buildDashboardFromEngagements({ engagements: workspace.engagements, campaigns: workspace.campaigns, getDeliverables: (id) => byEngagement[id] ?? [], today });
-  const dueRows = dashboard.pendingDeliverables.filter((r) => r.deliverable.due_date && new Date(r.deliverable.due_date).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }) <= today);
+  const day = (value) => (value ? new Date(value).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }) : null);
+  const threeDaysAgo = (await q('SELECT ($1::date - 3)::text AS d', [today]))[0].d;
+  // Of the Dashboard's pending deliverables: those due by today, or undated with a visit 3 or more days ago.
+  const dueRows = dashboard.pendingDeliverables.filter((r) => (r.deliverable.due_date
+    ? day(r.deliverable.due_date) <= today
+    : Boolean(r.engagement.visit_completed_date) && day(r.engagement.visit_completed_date) <= threeDaysAgo));
   equal({ followUps: dashboard.todaysTasks.length, deliverables: dueRows.length }, counts, 'matches the Dashboard');
 
   const noon = ist('2026-12-02T12:00:00');
@@ -103,10 +113,10 @@ try {
   equal(await takeReminder(pool, manager, ist('2026-12-06T12:00:00')), null, 'none on Sunday');
   const both = await Promise.all([takeReminder(pool, manager, noon), takeReminder(pool, manager, noon)]);
   equal(both.filter(Boolean).length, 1, 'two tabs at once: one reminder');
-  equal(both.find(Boolean).message, '4 follow-ups and 2 deliverables pending (due today or overdue)', 'message');
+  equal(both.find(Boolean).message, '4 follow-ups and 4 deliverables pending', 'message');
   equal(await takeReminder(pool, manager, later(2.9)), null, 'waits 3 hours');
   equal(Boolean(await takeReminder(pool, manager, later(3))), true, 'repeats while pending');
-  equal((await takeReminder(pool, other, noon)).message, '1 follow-up pending (due today or overdue)', 'campaign manager');
+  equal((await takeReminder(pool, other, noon)).message, '1 follow-up pending', 'campaign manager');
   await q('UPDATE engagements SET next_follow_up_date = $2::date + 4 WHERE assigned_manager = $1', [other.id, today]);
   equal(await takeReminder(pool, other, later(4)), null, 'stops once marked');
   console.log(`PASS overdue-reminder (${passed} checks)`);

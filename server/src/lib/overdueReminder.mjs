@@ -1,6 +1,7 @@
 /**
  * The "pending work" reminder for campaign managers and senior managers: their own overdue and
  * due-today follow-ups and deliverables on active campaigns. It repeats until nothing is pending.
+ * A deliverable with no due date counts from 3 days after the visit; with no visit recorded it does not.
  *
  * The follow-up and open-deliverable rules mirror the Dashboard (web/src/lib/dashboardData.js);
  * keep them in step (db/tests/overdue-reminder.test.mjs compares the two).
@@ -12,6 +13,7 @@ export const REMINDER_ROLES = ['campaign_manager', 'senior_manager'];
 export const REMINDER_EVERY_HOURS = 3;
 const FIRST_MINUTE = 10 * 60; // 10:00 India time
 const LAST_MINUTE = 19 * 60; // 19:00 India time
+const UNDATED_DUE_AFTER_DAYS = 3; // after the visit
 
 const IST_PARTS = new Intl.DateTimeFormat('en-US', {
   timeZone: 'Asia/Kolkata', weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
@@ -32,12 +34,19 @@ function isoDate(value) {
   return `${value.getFullYear()}-${pad(value.getMonth() + 1)}-${pad(value.getDate())}`;
 }
 
+function addDays(iso, days) {
+  const date = new Date(`${iso}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+
 const isFinished = (status) => status === 'collaboration_complete' || status.startsWith('dropped');
 
 export async function countPendingWork(pool, userId, today) {
   const { rows } = await pool.query(
     `SELECT e.id, e.conversation_status::text AS status,
             e.next_follow_up_date::text AS follow_up, e.visit_date::text AS visit_date,
+            e.visit_completed_date::text AS visited,
             (now() AT TIME ZONE 'Asia/Kolkata')::date::text AS today
      FROM engagements e
      JOIN campaigns cam ON cam.id = e.campaign_id
@@ -60,7 +69,11 @@ export async function countPendingWork(pool, userId, today) {
     const pending = byEngagement[e.id].filter((d) => d.status !== 'posted' || !deliverableHasProof(d));
     if (pending.length) {
       // As on the Dashboard, this creator is listed under deliverables, not follow-ups.
-      deliverables += pending.filter((d) => d.due_date && isoDate(d.due_date) <= day).length;
+      const undatedDue = e.visited ? addDays(e.visited, UNDATED_DUE_AFTER_DAYS) : null;
+      deliverables += pending.filter((d) => {
+        const due = isoDate(d.due_date) ?? undatedDue;
+        return due !== null && due <= day;
+      }).length;
       continue;
     }
     if (e.status === 'scheduled' && (e.visit_date ?? e.follow_up) === day) continue; // a visit today
@@ -75,7 +88,7 @@ export function reminderMessage({ followUps, deliverables }) {
   const parts = [];
   if (followUps) parts.push(plural(followUps, 'follow-up'));
   if (deliverables) parts.push(plural(deliverables, 'deliverable'));
-  return `${parts.join(' and ')} pending (due today or overdue)`;
+  return `${parts.join(' and ')} pending`;
 }
 
 /** The reminder to show this user now, or null. Claiming it starts the next 3-hour wait. */

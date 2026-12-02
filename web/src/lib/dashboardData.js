@@ -104,13 +104,11 @@ function qualifiesTodaysTask(engagement, today, getDeliverables) {
     engagement.conversation_status === 'scheduled' && scheduledVisitDate(engagement) === today;
   if (visitToday) return false;
 
+  // A follow-up stays on the list from its date until someone sets a new date or the creator reaches a
+  // finished stage. The last contact date does not clear it: contacting a creator and setting the next
+  // follow-up for the same day used to hide it from the following morning on.
   const followUp = dashboardDate(engagement.next_follow_up_date);
-  if (!followUp) return false;
-  if (followUp > today) return false;
-  if (followUp === today) return true;
-
-  const lastContact = dashboardDate(engagement.last_contact_date);
-  return !lastContact || lastContact < followUp;
+  return Boolean(followUp) && followUp <= today;
 }
 
 function qualifiesPendingDeliverables(engagement, getDeliverables) {

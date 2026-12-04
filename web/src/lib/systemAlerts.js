@@ -2,8 +2,12 @@
  * Browser/system notifications for the pending-work reminder. They work while PR Pulse is open in a tab,
  * including in the background. Phones are left out: their browsers do not allow this without more setup.
  */
+// Paused on 4 December 2026 at the team's request. Set to false to bring system notifications back.
+export const SYSTEM_ALERTS_PAUSED = true;
+
 export function systemAlertsSupported() {
-  return typeof window !== 'undefined'
+  return !SYSTEM_ALERTS_PAUSED
+    && typeof window !== 'undefined'
     && 'Notification' in window
     && !/Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
 }

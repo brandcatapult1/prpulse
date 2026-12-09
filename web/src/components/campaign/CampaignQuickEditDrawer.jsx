@@ -512,7 +512,13 @@ export function CampaignQuickEditDrawer({
       || current.agreed_fee !== engagementBaseline.agreed_fee
     );
   })();
-  const drawerDraftDirty = deliverablesDirty || engagementDirty;
+  // A changed visit date/time/notes on a scheduled card is saved by Done as well as by "Save visit".
+  const visitDirty = (() => {
+    if (status !== 'scheduled' || scheduleFlow || !visitDraft) return false;
+    const saved = visitFieldsFromEngagement(engagement);
+    return ['visitDate', 'visitTime', 'visitNotes'].some((k) => (visitDraft[k] ?? '') !== (saved[k] ?? ''));
+  })();
+  const drawerDraftDirty = deliverablesDirty || engagementDirty || visitDirty;
 
   async function commitDrawerDrafts({ closeAfter = false } = {}) {
     if (scheduleFlow) {
@@ -552,6 +558,19 @@ export function CampaignQuickEditDrawer({
       return;
     }
 
+    if (visitDirty) {
+      if (!visitDraft.visitDate) {
+        setToast('Visit date is required');
+        return;
+      }
+      // Keep a follow-up date the user typed themselves; otherwise it moves with the visit.
+      Object.assign(engPatch, buildVisitFieldsPatch({
+        ...visitDraft,
+        visitOutletId: resolveEngagementOutletId(engagement),
+        syncFollowUp: !Object.prototype.hasOwnProperty.call(engPatch, 'next_follow_up_date'),
+      }));
+    }
+
     if (!deliverablesDirty && Object.keys(engPatch).length === 0) {
       if (closeAfter) handleDrawerClose();
       return;
@@ -573,7 +592,7 @@ export function CampaignQuickEditDrawer({
         setVisitDraft(visitFieldsFromEngagement(merged));
       }
       onUpdated?.();
-      setToast('Saved');
+      setToast(visitDirty ? `Visit updated — ${formatDate(visitDraft.visitDate)}` : 'Saved');
       if (closeAfter) {
         setScheduleFlow(false);
         setScheduleBaseline(null);

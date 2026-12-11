@@ -73,13 +73,6 @@ const cyclePick = (num, today, back, anyCycle = 'false') => `
   LIMIT 1`;
 
 /**
- * Visit date used by the 4-day rule: the day the visit was done or, while the visit is only scheduled,
- * the scheduled day. Without it, scheduled creators skip the 4 days and enter Balance straight away.
- */
-const graceVisitSql = (a) =>
-  `COALESCE(${a}.visit_completed_date, CASE WHEN ${a}.conversation_status = 'scheduled' THEN ${a}.visit_date END)`;
-
-/**
  * Which campaigns the all-campaigns views list: active ones, and completed ones. A campaign marked completed
  * while its cycles are still running is listed only for a cycle that has completed or unfinished work.
  */
@@ -90,7 +83,7 @@ const listedCampaignSql = (today) => `(cam.status = 'active' OR (cam.status = 'c
     SELECT 1 FROM engagements w JOIN deliverables wd ON wd.engagement_id = w.id
     WHERE w.campaign_id = cam.id AND wd.status <> 'posted' AND w.conversation_status::text NOT LIKE 'dropped%'
       AND (w.visit_completed_date >= cc.cycle_start AND w.visit_completed_date < cc.cycle_end
-           OR fn_unfinished_in_balance(cam.id, ${graceVisitSql('w')}, wd.due_date, w.created_at, cc.cycle_start, $${today}::date))
+           OR (w.conversation_status <> 'scheduled' AND fn_unfinished_in_balance(cam.id, w.visit_completed_date, wd.due_date, w.created_at, cc.cycle_start, $${today}::date)))
   )
 )))`;
 
@@ -115,7 +108,7 @@ export async function loadCampaignCreatorDeliverables(pool, campaignId, onlyUser
               'due_date', d.due_date, 'published_date', d.published_date, 'content_link', d.content_link,
               'carried', (d.status <> 'posted' AND e.conversation_status::text NOT LIKE 'dropped%'
                           AND $5::date IS NOT NULL
-                          AND fn_unfinished_in_balance(e.campaign_id, ${graceVisitSql('e')}, d.due_date, e.created_at, $5::date, $7::date))
+                          AND (e.conversation_status <> 'scheduled' AND fn_unfinished_in_balance(e.campaign_id, e.visit_completed_date, d.due_date, e.created_at, $5::date, $7::date)))
             ) ORDER BY d.created_at) FILTER (WHERE d.id IS NOT NULL), '[]'::json) AS deliverables
      FROM engagements e
      JOIN campaigns cam ON cam.id = e.campaign_id
@@ -215,7 +208,7 @@ export async function loadPrProgressRows(pool, cycleNumber, onlyUserId = null, c
             (SELECT count(*) FROM deliverables d JOIN engagements e ON e.id = d.engagement_id
               WHERE e.campaign_id = cam.id AND d.status <> 'posted'
                 AND e.conversation_status::text NOT LIKE 'dropped%'
-                AND fn_unfinished_in_balance(cam.id, ${graceVisitSql('e')}, d.due_date, e.created_at, cc.cycle_start, $3::date)
+                AND (e.conversation_status <> 'scheduled' AND fn_unfinished_in_balance(cam.id, e.visit_completed_date, d.due_date, e.created_at, cc.cycle_start, $3::date))
                 AND ($5::uuid IS NULL OR e.assigned_manager = $5::uuid)
                 AND ($6::text IS NULL OR EXISTS (
                   SELECT 1 FROM contacts bc WHERE bc.id = e.contact_id AND bc.full_name ILIKE '%' || $6::text || '%'))
@@ -556,7 +549,7 @@ export async function loadPrProgressTeamRows(pool, cycleNumber, back = 0, teamOf
                JOIN per p2 ON p2.campaign_id = e2.campaign_id AND p2.user_id = u.id
               WHERE e2.assigned_manager = u.id AND d.status <> 'posted'
                 AND e2.conversation_status::text NOT LIKE 'dropped%'
-                AND fn_unfinished_in_balance(e2.campaign_id, ${graceVisitSql('e2')}, d.due_date, e2.created_at, p2.cycle_start, $2::date)
+                AND (e2.conversation_status <> 'scheduled' AND fn_unfinished_in_balance(e2.campaign_id, e2.visit_completed_date, d.due_date, e2.created_at, p2.cycle_start, $2::date))
             )::int AS balance_prev
      FROM users u
      LEFT JOIN per ON per.user_id = u.id

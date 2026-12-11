@@ -98,7 +98,8 @@ function qualifiesAtRisk(engagement, today) {
 
 function qualifiesTodaysTask(engagement, today, getDeliverables) {
   if (isTerminalStatus(engagement.conversation_status)) return false;
-  if (hasOpenDeliverables(engagement.id, getDeliverables)) return false;
+  // Creators listed under Pending deliverables are not repeated as tasks.
+  if (qualifiesPendingDeliverables(engagement, getDeliverables)) return false;
 
   const visitToday =
     engagement.conversation_status === 'scheduled' && scheduledVisitDate(engagement) === today;
@@ -113,6 +114,9 @@ function qualifiesTodaysTask(engagement, today, getDeliverables) {
 
 function qualifiesPendingDeliverables(engagement, getDeliverables) {
   if (isTerminalStatus(engagement.conversation_status)) return false;
+  // Deliverables are due only once the visit is done. A creator whose visit is still scheduled
+  // (even overdue) shows under At risk, not here.
+  if (engagement.conversation_status !== 'awaiting_final_deliverables') return false;
   return hasOpenDeliverables(engagement.id, getDeliverables);
 }
 

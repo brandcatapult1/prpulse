@@ -11,16 +11,17 @@ const STATUS_LABELS = {
 };
 
 export const PR_PROGRESS_COLUMNS = [
-  { key: 'campaign_name', label: 'Campaign', width: 130, align: 'left' },
-  { key: 'managers', label: 'Account manager', width: 95, align: 'left' },
-  { key: 'total', label: 'Target collaboration', width: 80, align: 'center' },
-  { key: 'in_conversation', label: 'In Conversation', width: 80, align: 'center' },
-  { key: 'scheduled', label: 'Scheduled', width: 66, align: 'center' },
-  { key: 'awaiting', label: 'Awaiting Deliverables', width: 75, align: 'center' },
-  { key: 'completed', label: 'Completed', width: 67, align: 'center' },
-  { key: 'balance_prev', label: 'Balance from last month', width: 60, align: 'center' },
+  { key: 'campaign_name', label: 'Campaign', width: 110, align: 'left' },
+  { key: 'managers', label: 'Account manager', width: 81, align: 'left' },
+  { key: 'total', label: 'Target collaboration', width: 77, align: 'center' },
+  { key: 'not_contacted', label: 'Not contacted', width: 60, align: 'center' },
+  { key: 'in_conversation', label: 'In Conversation', width: 74, align: 'center' },
+  { key: 'scheduled', label: 'Scheduled', width: 62, align: 'center' },
+  { key: 'awaiting', label: 'Awaiting Deliverables', width: 70, align: 'center' },
+  { key: 'completed', label: 'Completed', width: 64, align: 'center' },
+  { key: 'balance_prev', label: 'Balance from last month', width: 56, align: 'center' },
   { key: 'status', label: 'Status', width: 50, align: 'center' },
-  { key: 'remaining', label: 'Remaining to complete', width: 67, align: 'center' },
+  { key: 'remaining', label: 'Remaining to complete', width: 66, align: 'center' },
 ];
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -74,6 +75,25 @@ const cyclePick = (num, today, back, anyCycle = 'false') => `
   LIMIT 1`;
 
 /**
+ * SQL for a creator's stage in the viewed cycle. While the cycle runs it is today's status. Once it has ended it
+ * is the last status recorded in the history before the end, except that a creator whose collaboration counts in
+ * that cycle (finished within the 4 days) is Completed, so nobody is shown in two columns.
+ * `a` = engagements alias, `end` = cycle end (exclusive) or NULL, `counted` = SQL true when counted in the cycle.
+ */
+const stageAtSql = (a, end, today, counted) => `(CASE
+  WHEN ${end} <= ${today} THEN CASE WHEN ${counted} THEN 'collaboration_complete' ELSE COALESCE((
+    SELECT al.new_value->>'conversation_status' FROM audit_logs al
+    WHERE al.entity_type = 'engagement' AND al.entity_id = ${a}.id
+      AND (al.occurred_at AT TIME ZONE 'Asia/Kolkata')::date < ${end}
+    ORDER BY al.occurred_at DESC,
+             ((al.previous_value->>'conversation_status') IS DISTINCT FROM (al.new_value->>'conversation_status')) DESC
+    LIMIT 1), ${a}.conversation_status::text) END
+  ELSE ${a}.conversation_status::text END)`;
+
+/** Shown when an account manager is picked: these columns stay campaign-wide. */
+export const WHOLE_CAMPAIGN_NOTE = 'Target, Completed, Balance and Remaining are for the whole campaign.';
+
+/**
  * Which campaigns the all-campaigns views list: active ones, and completed ones. A campaign marked completed
  * while its cycles are still running is listed only for a cycle that has completed or unfinished work.
  */
@@ -93,7 +113,7 @@ export async function loadCampaignCreatorDeliverables(pool, campaignId, onlyUser
   const today = todayIst();
   const { rows } = await pool.query(
     `SELECT e.id AS engagement_id, ct.full_name, mgr.full_name AS manager_name,
-            e.conversation_status::text AS stage,
+            ${stageAtSql('e', '$6::date', '$7::date', 'COALESCE(counted.in_viewed_cycle, false)')} AS stage,
             CASE WHEN $5::date IS NULL OR $6::date IS NULL THEN NULL
                  ELSE COALESCE(counted.in_viewed_cycle, false) END AS completed_in_cycle,
             CASE WHEN e.conversation_status = 'collaboration_complete'
@@ -201,6 +221,7 @@ export async function loadPrProgressCycles(pool, onlyUserId = null, campaignId =
  * cycleNumber = null → each campaign's own running cycle (the one that includes today).
  */
 export async function loadPrProgressRows(pool, cycleNumber, onlyUserId = null, campaignId = null, managerId = null, creator = null, back = 0) {
+  const countedHere = `EXISTS (SELECT 1 FROM fn_campaign_counted_cycles(cam.id) f WHERE f.engagement_id = e.id AND f.cycle_number = cc.cycle_number)`;
   const { rows } = await pool.query(
     `SELECT cam.id, cam.campaign_name, cam.status,
             cc.target, cc.completed_collaborations, cc.remaining_collaborations,
@@ -225,25 +246,25 @@ export async function loadPrProgressRows(pool, cycleNumber, onlyUserId = null, c
                 AND ($6::text IS NULL OR ct.full_name ILIKE '%' || $6::text || '%')
             ), '') AS creators,
             (SELECT count(*) FROM engagements e WHERE e.campaign_id = cam.id
-               AND e.conversation_status = 'not_contacted'
+               AND ${stageAtSql('e', 'cc.cycle_end', '$3::date', countedHere)} = 'not_contacted'
                  AND (e.created_at AT TIME ZONE 'Asia/Kolkata')::date < cc.cycle_end
                  AND ($5::uuid IS NULL OR e.assigned_manager = $5::uuid)
                  AND ($6::text IS NULL OR EXISTS (
                    SELECT 1 FROM contacts cn WHERE cn.id = e.contact_id AND cn.full_name ILIKE '%' || $6::text || '%')))::int AS not_contacted,
             (SELECT count(*) FROM engagements e WHERE e.campaign_id = cam.id
-               AND e.conversation_status = 'in_conversation'
+               AND ${stageAtSql('e', 'cc.cycle_end', '$3::date', countedHere)} = 'in_conversation'
                  AND (e.created_at AT TIME ZONE 'Asia/Kolkata')::date < cc.cycle_end
                  AND ($5::uuid IS NULL OR e.assigned_manager = $5::uuid)
                  AND ($6::text IS NULL OR EXISTS (
                    SELECT 1 FROM contacts cn WHERE cn.id = e.contact_id AND cn.full_name ILIKE '%' || $6::text || '%')))::int AS in_conversation,
             (SELECT count(*) FROM engagements e WHERE e.campaign_id = cam.id
-               AND e.conversation_status = 'scheduled'
+               AND ${stageAtSql('e', 'cc.cycle_end', '$3::date', countedHere)} = 'scheduled'
                  AND (e.created_at AT TIME ZONE 'Asia/Kolkata')::date < cc.cycle_end
                  AND ($5::uuid IS NULL OR e.assigned_manager = $5::uuid)
                  AND ($6::text IS NULL OR EXISTS (
                    SELECT 1 FROM contacts cn WHERE cn.id = e.contact_id AND cn.full_name ILIKE '%' || $6::text || '%')))::int AS scheduled,
             (SELECT count(*) FROM engagements e WHERE e.campaign_id = cam.id
-               AND e.conversation_status = 'awaiting_final_deliverables'
+               AND ${stageAtSql('e', 'cc.cycle_end', '$3::date', countedHere)} = 'awaiting_final_deliverables'
                  AND (e.created_at AT TIME ZONE 'Asia/Kolkata')::date < cc.cycle_end
                  AND ($5::uuid IS NULL OR e.assigned_manager = $5::uuid)
                  AND ($6::text IS NULL OR EXISTS (
@@ -351,7 +372,7 @@ const DETAIL_COLUMNS = [
 ];
 
 /** Rows may carry `details` (creator-wise deliverables) for campaigns that were expanded on screen. */
-export async function buildPrProgressPdf({ rows, cycleLabel, range = '' }) {
+export async function buildPrProgressPdf({ rows, cycleLabel, range = '', note = '' }) {
   const doc = new PDFDocument({ size: 'A4', layout: 'landscape', margins: { top: 36, right: 36, bottom: 36, left: 36 } });
   const chunks = [];
   doc.on('data', (c) => chunks.push(c));
@@ -364,7 +385,7 @@ export async function buildPrProgressPdf({ rows, cycleLabel, range = '' }) {
   const indent = 16;
 
   const drawHeader = (y) => {
-    doc.font('Helvetica-Bold').fontSize(11);
+    doc.font('Helvetica-Bold').fontSize(10);
     const textH = (col) => doc.heightOfString(col.label, { width: col.width - pad * 2, align: 'center' });
     const h = Math.max(...PR_PROGRESS_COLUMNS.map(textH)) + 14;
     let x = left;
@@ -381,7 +402,8 @@ export async function buildPrProgressPdf({ rows, cycleLabel, range = '' }) {
   doc.font('Helvetica').fontSize(9).fillColor('#6b7280')
     .text(`${cycleLabel}${range ? ` (${range})` : ''}`, left, 58, { width: tableWidth, align: 'center' });
 
-  let y = drawHeader(78);
+  if (note) doc.fontSize(8).text(note, left, 70, { width: tableWidth, align: 'center' });
+  let y = drawHeader(note ? 86 : 78);
   const newPage = () => {
     doc.addPage();
     y = drawHeader(doc.page.margins.top);
@@ -509,11 +531,12 @@ export async function buildPrProgressPdf({ rows, cycleLabel, range = '' }) {
 }
 
 export const TEAM_COLUMNS = [
-  { key: 'manager_name', label: 'Account manager', width: 200 },
-  { key: 'in_conversation', label: 'In conversation', width: 135, align: 'center' },
-  { key: 'scheduled', label: 'Scheduled', width: 115, align: 'center' },
-  { key: 'awaiting', label: 'Awaiting final deliverables', width: 170, align: 'center' },
-  { key: 'completed', label: 'Completed', width: 120, align: 'center' },
+  { key: 'manager_name', label: 'Account manager', width: 170, align: 'left' },
+  { key: 'not_contacted', label: 'Not contacted', width: 110, align: 'center' },
+  { key: 'in_conversation', label: 'In conversation', width: 120, align: 'center' },
+  { key: 'scheduled', label: 'Scheduled', width: 110, align: 'center' },
+  { key: 'awaiting', label: 'Awaiting final deliverables', width: 160, align: 'center' },
+  { key: 'completed', label: 'Completed', width: 100, align: 'center' },
 ];
 
 /**
@@ -531,26 +554,19 @@ export async function loadPrProgressTeamRows(pool, cycleNumber, back = 0, teamOf
        JOIN LATERAL (${cyclePick(1, 2, 3)}) cc ON true
        WHERE ${listedCampaignSql(2)}
      )
-     SELECT u.id, u.full_name AS manager_name,
+     SELECT u.id, u.full_name || CASE WHEN u.is_active THEN '' ELSE ' (inactive)' END AS manager_name,
             count(DISTINCT per.campaign_id)::int AS campaigns,
             count(e.id) FILTER (WHERE e.conversation_status::text NOT LIKE 'dropped%')::int AS creators,
-            count(e.id) FILTER (WHERE e.conversation_status = 'not_contacted')::int AS not_contacted,
-            COALESCE(sum(dl.qty) FILTER (WHERE e.conversation_status = 'not_contacted'), 0)::int AS not_contacted_deliv,
-            count(e.id) FILTER (WHERE e.conversation_status = 'in_conversation')::int AS in_conversation,
-            COALESCE(sum(dl.qty) FILTER (WHERE e.conversation_status = 'in_conversation'), 0)::int AS in_conversation_deliv,
-            count(e.id) FILTER (WHERE e.conversation_status = 'scheduled')::int AS scheduled,
-            COALESCE(sum(dl.qty) FILTER (WHERE e.conversation_status = 'scheduled'), 0)::int AS scheduled_deliv,
-            count(e.id) FILTER (WHERE e.conversation_status = 'awaiting_final_deliverables')::int AS awaiting,
-            COALESCE(sum(dl.qty) FILTER (WHERE e.conversation_status = 'awaiting_final_deliverables'), 0)::int AS awaiting_deliv,
+            count(e.id) FILTER (WHERE st.stage = 'not_contacted')::int AS not_contacted,
+            COALESCE(sum(dl.qty) FILTER (WHERE st.stage = 'not_contacted'), 0)::int AS not_contacted_deliv,
+            count(e.id) FILTER (WHERE st.stage = 'in_conversation')::int AS in_conversation,
+            COALESCE(sum(dl.qty) FILTER (WHERE st.stage = 'in_conversation'), 0)::int AS in_conversation_deliv,
+            count(e.id) FILTER (WHERE st.stage = 'scheduled')::int AS scheduled,
+            COALESCE(sum(dl.qty) FILTER (WHERE st.stage = 'scheduled'), 0)::int AS scheduled_deliv,
+            count(e.id) FILTER (WHERE st.stage = 'awaiting_final_deliverables')::int AS awaiting,
+            COALESCE(sum(dl.qty) FILTER (WHERE st.stage = 'awaiting_final_deliverables'), 0)::int AS awaiting_deliv,
             count(e.id) FILTER (WHERE counted.engagement_id IS NOT NULL)::int AS completed,
-            COALESCE(sum(dl.qty) FILTER (WHERE counted.engagement_id IS NOT NULL), 0)::int AS completed_deliv,
-            (SELECT count(*) FROM deliverables d
-               JOIN engagements e2 ON e2.id = d.engagement_id
-               JOIN per p2 ON p2.campaign_id = e2.campaign_id AND p2.user_id = u.id
-              WHERE e2.assigned_manager = u.id AND d.status <> 'posted'
-                AND e2.conversation_status::text NOT LIKE 'dropped%'
-                AND (e2.conversation_status <> 'scheduled' AND fn_unfinished_in_balance(e2.campaign_id, e2.visit_completed_date, d.due_date, e2.created_at, p2.cycle_start, $2::date))
-            )::int AS balance_prev
+            COALESCE(sum(dl.qty) FILTER (WHERE counted.engagement_id IS NOT NULL), 0)::int AS completed_deliv
      FROM users u
      LEFT JOIN per ON per.user_id = u.id
      LEFT JOIN engagements e ON e.campaign_id = per.campaign_id AND e.assigned_manager = u.id
@@ -562,12 +578,18 @@ export async function loadPrProgressTeamRows(pool, cycleNumber, back = 0, teamOf
        WHERE r.engagement_id = e.id AND r.cycle_number = per.cycle_number
      ) counted ON true
      LEFT JOIN LATERAL (
+       SELECT ${stageAtSql('e', 'per.cycle_end', '$2::date', 'counted.engagement_id IS NOT NULL')} AS stage
+     ) st ON true
+     LEFT JOIN LATERAL (
        SELECT COALESCE(sum(d.quantity), 0) AS qty FROM deliverables d WHERE d.engagement_id = e.id
      ) dl ON true
-     WHERE u.is_active AND u.role IN ('campaign_manager', 'senior_manager')
+     WHERE u.role IN ('campaign_manager', 'senior_manager')
        AND u.full_name NOT ILIKE 'bhumi%'
        AND ($4::uuid IS NULL OR u.id = $4::uuid OR u.reports_to = $4::uuid)
-     GROUP BY u.id, u.full_name
+     GROUP BY u.id, u.full_name, u.is_active
+     -- An inactive person is listed only for a cycle in which they have completed or open work.
+     HAVING u.is_active OR count(counted.engagement_id) > 0
+         OR count(e.id) FILTER (WHERE st.stage IN ('not_contacted', 'in_conversation', 'scheduled', 'awaiting_final_deliverables')) > 0
      ORDER BY u.full_name`,
     [cycleNumber, todayIst(), back, teamOf],
   );

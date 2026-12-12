@@ -3,7 +3,7 @@ import { pool } from '../db.mjs';
 import { requireAuth } from '../middleware/auth.mjs';
 import { assertStaffUser } from '../lib/permissions.mjs';
 import {
-  asOfLabel, buildPrProgressPdf, buildPrProgressTeamPdf, loadPrProgressTeamRows, sortTeamRows, loadCampaignCreatorDeliverables, loadPrProgressCampaigns, loadPrProgressManagers, loadPrProgressCycles, loadPrProgressRows, progressScope, sortPrProgressRows,
+  asOfLabel, buildPrProgressPdf, buildPrProgressTeamPdf, loadPrProgressTeamRows, sortTeamRows, loadCampaignCreatorDeliverables, loadPrProgressCampaigns, loadPrProgressManagers, loadPrProgressCycles, loadPrProgressRows, progressScope, sortPrProgressRows, WHOLE_CAMPAIGN_NOTE,
 } from '../lib/prProgress.mjs';
 import { buildPrProgressExcel, buildPrProgressTeamExcel } from '../lib/prProgressExcel.mjs';
 
@@ -146,6 +146,7 @@ prProgressRouter.get('/pdf', async (req, res) => {
       rows,
       cycleLabel: picked?.label ?? 'Current cycle',
       range: picked?.range ?? '',
+      note: managerParam(req) ? WHOLE_CAMPAIGN_NOTE : '',
     });
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `attachment; filename="pr-progress-cycle-${req.query.cycle}.pdf"`);
@@ -180,7 +181,7 @@ prProgressRouter.get('/xlsx', async (req, res) => {
     );
     const { cycles } = await loadPrProgressCycles(pool, progressScope(req.user), campaignParam(req));
     const picked = cycles.find((c) => String(c.number) === String(req.query.cycle));
-    const buf = await buildPrProgressExcel({ rows, cycleLabel: picked?.label ?? 'Current cycle', range: picked?.range ?? '' });
+    const buf = await buildPrProgressExcel({ rows, cycleLabel: picked?.label ?? 'Current cycle', range: picked?.range ?? '', note: managerParam(req) ? WHOLE_CAMPAIGN_NOTE : '' });
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     res.setHeader('Content-Disposition', `attachment; filename="pr-progress-cycle-${req.query.cycle}.xlsx"`);
     res.send(Buffer.from(buf));

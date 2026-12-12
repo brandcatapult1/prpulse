@@ -10,7 +10,7 @@ const FONT = 12;
  * One-sheet workbook: logo banner, title, cycle line, light blue header, centred rows.
  * `widths` add up to roughly the banner's 1160 px so the logo stays centred.
  */
-async function buildTableWorkbook({ sheetName, title, cycleLabel, range, columns, widths, rows }) {
+async function buildTableWorkbook({ sheetName, title, cycleLabel, range, columns, widths, rows, note = '' }) {
   const wb = new ExcelJS.Workbook();
   const ws = wb.addWorksheet(sheetName, { views: [{ showGridLines: false }] });
   ws.columns = widths.map((width) => ({ width }));
@@ -25,7 +25,7 @@ async function buildTableWorkbook({ sheetName, title, cycleLabel, range, columns
   });
 
   [[title, { bold: true, size: 18, color: { argb: 'FF1E3A5F' } }, 32],
-    [`${cycleLabel}${range ? ` (${range})` : ''}`, { size: 12, color: { argb: 'FF475569' } }, 24]].forEach(([text, font, height], i) => {
+    [`${cycleLabel}${range ? ` (${range})` : ''}${note ? ` — ${note}` : ''}`, { size: 12, color: { argb: 'FF475569' } }, 24]].forEach(([text, font, height], i) => {
     const r = 2 + i;
     ws.mergeCells(r, 1, r, n);
     const cell = ws.getCell(r, 1);
@@ -68,13 +68,13 @@ async function buildTableWorkbook({ sheetName, title, cycleLabel, range, columns
   return wb.xlsx.writeBuffer();
 }
 
-export function buildPrProgressExcel({ rows, cycleLabel, range }) {
+export function buildPrProgressExcel({ rows, cycleLabel, range, note }) {
   return buildTableWorkbook({
     sheetName: 'PR Progress - Campaign',
     title: `PR Progress Report - As of ${asOfLabel()}`,
-    cycleLabel, range,
+    cycleLabel, range, note,
     columns: PR_PROGRESS_COLUMNS,
-    widths: [28, 24, 13, 13, 13, 13, 13, 13, 13, 13],
+    widths: [28, 24, 13, 13, 13, 13, 13, 13, 13, 13, 13],
     rows,
   });
 }
@@ -85,7 +85,7 @@ export function buildPrProgressTeamExcel({ rows, cycleLabel, range }) {
     title: `PR Progress - Team - As of ${asOfLabel()}`,
     cycleLabel, range,
     columns: TEAM_COLUMNS,
-    widths: [40, 30, 30, 30, 30],
+    widths: [36, 22, 24, 22, 30, 22],
     rows,
   });
 }

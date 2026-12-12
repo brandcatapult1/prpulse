@@ -9,6 +9,7 @@ import { CreatorsTable } from './PrProgressPage.jsx';
 
 const COLUMNS = [
   { key: 'manager_name', label: 'Account manager', align: 'left' },
+  { key: 'not_contacted', label: 'Not contacted' },
   { key: 'in_conversation', label: 'In conversation' },
   { key: 'scheduled', label: 'Scheduled' },
   { key: 'awaiting', label: 'Awaiting final deliverables' },

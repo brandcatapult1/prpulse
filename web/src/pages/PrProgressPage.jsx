@@ -206,6 +206,7 @@ export const COLUMNS = [
   { key: 'campaign_name', label: 'Campaign', align: 'left' },
   { key: 'managers', label: 'Account manager', align: 'left' },
   { key: 'total', label: 'Target collaboration' },
+  { key: 'not_contacted', label: 'Not contacted' },
   { key: 'in_conversation', label: 'In Conversation' },
   { key: 'scheduled', label: 'Scheduled' },
   { key: 'awaiting', label: 'Awaiting Deliverables' },
@@ -391,6 +392,11 @@ export function PrProgressPage() {
             As of {data?.as_of ?? '…'}
           </span>
         </div>
+        {managerId && (
+          <p className="border-b border-line bg-amber-50 px-5 py-2 text-2xs text-amber-800">
+            Target, Completed, Balance and Remaining are for the whole campaign.
+          </p>
+        )}
         <div className="overflow-x-auto">
           <table className="w-full min-w-[900px] border-separate border-spacing-0 text-sm">
             <thead>

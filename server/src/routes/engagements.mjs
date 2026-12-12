@@ -205,6 +205,7 @@ engagementsRouter.post(
         const { rows } = await client.query(
           `UPDATE engagements
            SET conversation_status = $2,
+               next_follow_up_date = NULL,
                last_status_change_at = now(),
                updated_at = now()
            WHERE id = $1
@@ -294,6 +295,11 @@ async function patchEngagement(req, res) {
         if (newStatus?.startsWith('dropped_') || newStatus === 'collaboration_complete' || newStatus === 'dropped') {
           followUp = null;
         }
+      }
+      // No follow-up date while awaiting final deliverables, whatever was sent.
+      if (newStatus === REOPEN_COMPLETE_STATUS) {
+        followUp = null;
+        if (followUpExplicit) patch.next_follow_up_date = null;
       }
 
       const visitFieldsTouched =

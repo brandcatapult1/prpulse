@@ -1190,7 +1190,7 @@ export function CampaignQuickEditDrawer({
                   No stage moves from here — use board quick-actions or the full record.
                 </p>
               )}
-              {!isComplete(status) && !status?.startsWith('dropped_') && (
+              {!isComplete(status) && !status?.startsWith('dropped_') && status !== 'awaiting_final_deliverables' && (
                 <label className="block">
                   <FieldLabel>Next follow-up</FieldLabel>
                   <input

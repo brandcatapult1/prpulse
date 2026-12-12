@@ -43,6 +43,13 @@ export function followUpRules(status) {
       hint: 'No follow-up — engagement was dropped',
     };
   }
+  if (status === 'awaiting_final_deliverables') {
+    return {
+      editable: false,
+      display: '—',
+      hint: 'No follow-up while awaiting final deliverables',
+    };
+  }
   if (status === 'scheduled') {
     return {
       editable: false,
@@ -301,7 +308,7 @@ export function followUpSuggestionForStatus(status) {
 
 export function sideEffectsOnStatusChange(nextStatus) {
   const patch = {};
-  if (isComplete(nextStatus) || isDropped(nextStatus)) {
+  if (isComplete(nextStatus) || isDropped(nextStatus) || nextStatus === 'awaiting_final_deliverables') {
     patch.next_follow_up_date = null;
   }
   return patch;

@@ -207,17 +207,12 @@ export function transitionStage(engagement, target, payload = {}) {
     if (dels.length === 0) {
       return { ok: false, error: 'Add deliverables before logging visit complete' };
     }
-    const nextFollowUp =
-      dels
-        .map((d) => d.due_date)
-        .filter(Boolean)
-        .sort()[0] ?? visitCompletedDate;
     return okTransition(engagement, payload, {
       ok: true,
       patch: {
         conversation_status: 'awaiting_final_deliverables',
         visit_completed_date: visitCompletedDate,
-        next_follow_up_date: nextFollowUp,
+        next_follow_up_date: null,
       },
     });
   }

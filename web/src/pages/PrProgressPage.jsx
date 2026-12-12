@@ -127,8 +127,8 @@ function CreatorDeliverables({ campaignId, managerId, creator, before, prev, unt
     return () => { cancelled = true; };
   }, [campaignId, managerId, creator, before, prev, until]);
 
-  // The table lists who completed in this cycle. The balance comes from every creator, because work
-  // left over from earlier cycles belongs to creators who have not completed.
+  // The table lists who completed in this cycle. The unfinished deliverables come from every creator,
+  // because work left over from earlier cycles belongs to creators who have not completed.
   const rows = creators && creators.filter((c) => c.stage === 'collaboration_complete' && c.completed_in_cycle !== false);
   const carried = (creators ?? []).flatMap((c) =>
     c.deliverables.filter((d) => d.carried).map((d) => ({ creator: c.full_name, manager: c.manager_name, d })));
@@ -148,7 +148,7 @@ function CreatorDeliverables({ campaignId, managerId, creator, before, prev, unt
         {carried.length > 0 && (
           <div className="mt-4 overflow-hidden rounded-xl border border-amber-200 bg-white shadow-sm">
             <h3 className="flex items-center gap-2 border-b border-amber-100 bg-amber-50 px-4 py-2.5 text-2xs font-semibold text-amber-800">
-              Balance from previous cycles
+              Unfinished deliverables from previous cycles
               <span className="rounded-full bg-white px-2 py-0.5 tabular-nums ring-1 ring-amber-200">{carried.length}</span>
             </h3>
             <table className="w-full border-collapse text-2xs">

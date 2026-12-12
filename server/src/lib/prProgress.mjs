@@ -1,3 +1,4 @@
+import { carriedBalance } from './cycleBalance.mjs';
 import { cycleNoteLabel } from './cycleNotes.mjs';
 import PDFDocument from 'pdfkit';
 import { todayIst } from './constants.mjs';
@@ -205,14 +206,6 @@ export async function loadPrProgressRows(pool, cycleNumber, onlyUserId = null, c
             cc.target, cc.completed_collaborations, cc.remaining_collaborations,
             cc.cycle_start::text AS cycle_start,
             cc.cycle_end::text AS cycle_end,
-            (SELECT count(*) FROM deliverables d JOIN engagements e ON e.id = d.engagement_id
-              WHERE e.campaign_id = cam.id AND d.status <> 'posted'
-                AND e.conversation_status::text NOT LIKE 'dropped%'
-                AND (e.conversation_status <> 'scheduled' AND fn_unfinished_in_balance(cam.id, e.visit_completed_date, d.due_date, e.created_at, cc.cycle_start, $3::date))
-                AND ($5::uuid IS NULL OR e.assigned_manager = $5::uuid)
-                AND ($6::text IS NULL OR EXISTS (
-                  SELECT 1 FROM contacts bc WHERE bc.id = e.contact_id AND bc.full_name ILIKE '%' || $6::text || '%'))
-            )::int AS balance_prev,
             COALESCE((
               SELECT string_agg(u.full_name, ', ' ORDER BY u.full_name)
               FROM campaign_managers cm JOIN users u ON u.id = cm.user_id
@@ -268,8 +261,15 @@ export async function loadPrProgressRows(pool, cycleNumber, onlyUserId = null, c
      ORDER BY cam.campaign_name`,
     [cycleNumber, onlyUserId, todayIst(), campaignId, managerId, creator, back],
   );
+  const { rows: cycleRows } = await pool.query(
+    `SELECT campaign_id, cycle_start::text AS cycle_start, cycle_end::text AS cycle_end, target,
+            completed_collaborations AS completed
+     FROM campaign_cycles WHERE campaign_id = ANY($1::uuid[]) ORDER BY campaign_id, cycle_start`,
+    [rows.map((r) => r.id)],
+  );
   return rows.map((r) => {
     const completed = r.completed_collaborations ?? 0;
+    const balance = carriedBalance(cycleRows.filter((c) => c.campaign_id === r.id), r.cycle_start);
     return {
       id: r.id,
       campaign_name: r.campaign_name,
@@ -277,7 +277,7 @@ export async function loadPrProgressRows(pool, cycleNumber, onlyUserId = null, c
       manager_count: r.manager_count,
       cycle_start: r.cycle_start,
       cycle_end: r.cycle_end,
-      balance_prev: r.balance_prev,
+      balance_prev: balance,
       total: r.target ?? 0,
       creators: r.creators,
       not_contacted: r.not_contacted,
@@ -286,8 +286,8 @@ export async function loadPrProgressRows(pool, cycleNumber, onlyUserId = null, c
       awaiting: r.awaiting,
       completed,
       status: STATUS_LABELS[r.status] ?? r.status,
-      // Cycle target still to do, plus what was left over from earlier cycles.
-      remaining: (r.remaining_collaborations ?? Math.max(0, (r.target ?? 0) - completed)) + (r.balance_prev ?? 0),
+      // This cycle's target plus what was left over from earlier cycles, less what is completed.
+      remaining: Math.max(0, (r.target ?? 0) + balance - completed),
     };
   });
 }
@@ -458,7 +458,7 @@ export async function buildPrProgressPdf({ rows, cycleLabel, range = '' }) {
           if (y + 16 + 18 + 20 > bottom) newPage();
           y += 4;
           doc.font('Helvetica-Bold').fontSize(8).fillColor('#92400e')
-            .text(`Balance from previous cycles (${carried.length})`, dLeft, y, { width: tableWidth - indent });
+            .text(`Unfinished deliverables from previous cycles (${carried.length})`, dLeft, y, { width: tableWidth - indent });
           y += 14;
           const CARRY_COLS = [
             { label: 'Creator', width: 130 }, { label: 'Account manager', width: 120 },

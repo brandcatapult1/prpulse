@@ -311,7 +311,30 @@ function buildAtRisk(engagements, today, getDeliverables) {
       });
     }
   }
-  return rows.sort((a, b) => a.sortKey - b.sortKey || a.fullName.localeCompare(b.fullName));
+  return mergeAtRiskRows(rows)
+    .sort((a, b) => a.sortKey - b.sortKey || a.fullName.localeCompare(b.fullName));
+}
+
+/** Which reason is listed first and decides the button, when a creator has more than one. */
+const AT_RISK_FLAG_ORDER = ['visit overdue', 'deliverables pending', 'no response', 'stalled'];
+
+/** One row per creator per campaign, with every reason on the same line. */
+function mergeAtRiskRows(rows) {
+  const byEngagement = new Map();
+  for (const row of rows) {
+    if (!byEngagement.has(row.engagementId)) byEngagement.set(row.engagementId, []);
+    byEngagement.get(row.engagementId).push(row);
+  }
+  return [...byEngagement.values()].map((group) => {
+    group.sort((a, b) => AT_RISK_FLAG_ORDER.indexOf(a.flag) - AT_RISK_FLAG_ORDER.indexOf(b.flag));
+    return {
+      ...group[0],
+      id: `${group[0].engagementId}-at-risk`,
+      flag: group.map((r) => (r.flagDetail ? `${r.flag} · ${r.flagDetail}` : r.flag)).join(' · '),
+      flagDetail: null,
+      sortKey: Math.min(...group.map((r) => r.sortKey)),
+    };
+  });
 }
 
 function buildCampaignTargets(campaigns, engagements) {

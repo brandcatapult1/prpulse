@@ -80,11 +80,23 @@ function hasOpenDeliverables(engagementId, getDeliverables) {
   );
 }
 
-function qualifiesAtRisk(engagement, today) {
+/** Days after the visit is marked done from which unposted deliverables are a risk (48 hours). */
+const DELIVERABLES_RISK_DAYS = 2;
+
+/** Days since a done visit when deliverables are still open and the 48 hours are up; otherwise null. */
+function lateDeliverableDays(engagement, today, getDeliverables) {
+  if (!qualifiesPendingDeliverables(engagement, getDeliverables)) return null;
+  if (!engagement.visit_completed_date) return null;
+  const days = daysBetweenIso(engagement.visit_completed_date, today);
+  return days >= DELIVERABLES_RISK_DAYS ? days : null;
+}
+
+function qualifiesAtRisk(engagement, today, getDeliverables) {
   if (isTerminalEngagement(engagement.conversation_status)) return false;
   if (engagement.no_reply_count >= 3 || engagement.conversation_status === 'no_response') {
     return true;
   }
+  if (lateDeliverableDays(engagement, today, getDeliverables) != null) return true;
   if (engagement.conversation_status === 'scheduled') {
     const visitDay = scheduledVisitDate(engagement);
     if (visitDay && visitDay < today) return true;
@@ -182,7 +194,7 @@ function buildPendingDeliverables(engagements, getDeliverables, today) {
     for (const d of deliverables) {
       const daysSinceVisit =
         e.visit_completed_date ? daysBetweenIso(e.visit_completed_date, today) : null;
-      const deliverableAtRisk = daysSinceVisit != null && daysSinceVisit >= 7;
+      const deliverableAtRisk = daysSinceVisit != null && daysSinceVisit >= DELIVERABLES_RISK_DAYS;
       const dueDay = dashboardDate(d.due_date);
       const overdue = dueDay && dueDay < today;
       let situation = 'pending';
@@ -215,10 +227,10 @@ function buildPendingDeliverables(engagements, getDeliverables, today) {
   return rows.sort((a, b) => a.sortKey - b.sortKey || a.fullName.localeCompare(b.fullName));
 }
 
-function buildAtRisk(engagements, today) {
+function buildAtRisk(engagements, today, getDeliverables) {
   const rows = [];
   for (const e of engagements) {
-    if (!qualifiesAtRisk(e, today)) continue;
+    if (!qualifiesAtRisk(e, today, getDeliverables)) continue;
 
     if (e.no_reply_count >= 3 || e.conversation_status === 'no_response') {
       rows.push({
@@ -256,6 +268,24 @@ function buildAtRisk(engagements, today) {
           sortKey: 1,
         });
       }
+    }
+
+    const lateDays = lateDeliverableDays(e, today, getDeliverables);
+    if (lateDays != null) {
+      rows.push({
+        id: `${e.id}-deliverables-pending`,
+        engagementId: e.id,
+        contactId: e.contact_id,
+        fullName: e.contact_name,
+        labels: e.contact_labels,
+        initials: initials(e.contact_name),
+        campaignName: e.campaign_name,
+        flag: 'deliverables pending',
+        flagDetail: `${lateDays}d`,
+        action: 'log_deliverable',
+        engagement: e,
+        sortKey: 1,
+      });
     }
 
     const lastActivity = dashboardDate(e.last_contact_date ?? e.initial_contact_date);
@@ -451,7 +481,7 @@ export function buildDashboardFromEngagements({
   const todaysTasks = buildTodaysTasks(scoped, today, getDeliverables);
   const todaysVisits = buildTodaysVisits(scoped, today);
   const pendingDeliverables = buildPendingDeliverables(scoped, getDeliverables, today);
-  const atRisk = buildAtRisk(scoped, today);
+  const atRisk = buildAtRisk(scoped, today, getDeliverables);
   const campaignTargets = buildCampaignTargets(campaigns, scoped);
 
   const actionCount = countEngagementsNeedingAttention({

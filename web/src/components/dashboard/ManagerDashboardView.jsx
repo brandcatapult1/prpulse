@@ -350,6 +350,7 @@ export function ManagerDashboardView({ scopeUserId, displayFirstName }) {
                   onOpen={() => openEngagementRecord(row.engagementId)}
                   onLogContact={() => handleOpenContactLogging(row.engagementId)}
                   onVisitDone={() => handleVisitDone(row.engagementId)}
+                  onLogDeliverable={() => handleLogDeliverableClick(row.engagementId)}
                   onCloseContactLog={handleCloseContactLogging}
                   onApplyContactLog={(patch, message, snapshotKeys) =>
                     applyEngagementLogging(row.engagementId, patch, message, snapshotKeys)
@@ -703,6 +704,7 @@ function AtRiskRow({
   onOpen,
   onLogContact,
   onVisitDone,
+  onLogDeliverable,
   onCloseContactLog,
   onApplyContactLog,
   onScheduleRequest,
@@ -712,6 +714,8 @@ function AtRiskRow({
   const action =
     row.action === 'visit_done' ? (
       <ActionButton label="Visit done" onClick={onVisitDone} />
+    ) : row.action === 'log_deliverable' ? (
+      <ActionButton label="Log deliverable" onClick={onLogDeliverable} />
     ) : (
       <ActionButton label="Log contact" onClick={onLogContact} />
     );

@@ -271,7 +271,7 @@ export function ManagerDashboardView({ scopeUserId, displayFirstName }) {
               viewAllHref="/campaigns"
               emptyLabel="No follow-ups due"
             >
-              {dashboard.todaysTasks.slice(0, MODULE_ROW_LIMIT).map((row) => (
+              {dashboard.todaysTasks.map((row) => (
                 <TaskRow
                   key={row.id}
                   row={row}
@@ -304,7 +304,7 @@ export function ManagerDashboardView({ scopeUserId, displayFirstName }) {
               viewAllHref="/campaigns"
               emptyLabel="No visits today"
             >
-              {dashboard.todaysVisits.slice(0, MODULE_ROW_LIMIT).map((row) => (
+              {dashboard.todaysVisits.map((row) => (
                 <VisitRow
                   key={row.id}
                   row={row}
@@ -323,7 +323,7 @@ export function ManagerDashboardView({ scopeUserId, displayFirstName }) {
               viewAllHref="/campaigns"
               emptyLabel="No pending deliverables"
             >
-              {dashboard.pendingDeliverables.slice(0, MODULE_ROW_LIMIT).map((row) => (
+              {dashboard.pendingDeliverables.map((row) => (
                 <DeliverableRow
                   key={row.id}
                   row={row}
@@ -341,7 +341,7 @@ export function ManagerDashboardView({ scopeUserId, displayFirstName }) {
               viewAllHref="/campaigns"
               emptyLabel="Nothing flagged"
             >
-              {dashboard.atRisk.slice(0, MODULE_ROW_LIMIT).map((row) => (
+              {dashboard.atRisk.map((row) => (
                 <AtRiskRow
                   key={row.id}
                   row={row}
@@ -498,7 +498,14 @@ function DashboardModule({
           </Link>
         )}
       </div>
-      <ul className="divide-y divide-line/40">
+      {/* Past 8 rows the card keeps its height and the list scrolls; the scrollbar is kept visible. */}
+      <ul
+        className={`divide-y divide-line/40 ${
+          rows.length > MODULE_ROW_LIMIT
+            ? 'max-h-[31rem] overflow-y-auto [&::-webkit-scrollbar]:w-2 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-zinc-300'
+            : ''
+        }`}
+      >
         {hasRows ? (
           children
         ) : (

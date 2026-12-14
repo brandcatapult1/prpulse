@@ -169,11 +169,11 @@ export async function loadPrProgressManagers(pool, onlyUserId = null, campaignId
   return rows;
 }
 
-/** Campaigns the viewer may pick in the filter. */
+/** Campaigns the viewer may pick in the filter: active ones only. */
 export async function loadPrProgressCampaigns(pool, onlyUserId = null) {
   const { rows } = await pool.query(
     `SELECT cam.id, cam.campaign_name FROM campaigns cam
-     WHERE cam.status <> 'archived' AND ${ownCampaignSql(1)}
+     WHERE cam.status = 'active' AND ${ownCampaignSql(1)}
      ORDER BY cam.campaign_name`,
     [onlyUserId],
   );

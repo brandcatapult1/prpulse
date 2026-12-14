@@ -455,7 +455,9 @@ export async function buildPrProgressPdf({ rows, cycleLabel, range = '', note = 
           const lines = current.length ? current.map(deliverableLine).join('\n') : '-';
           const posted = `${c.deliverables.filter((d) => d.status === 'posted').length}/${c.deliverables.length}`;
           const stage = [
-            STAGE_LABELS[c.stage] ?? (String(c.stage).startsWith('dropped') ? 'Dropped' : c.stage),
+            c.completed_on && c.stage !== 'collaboration_complete'
+              ? 'Completed later'
+              : STAGE_LABELS[c.stage] ?? (String(c.stage).startsWith('dropped') ? 'Dropped' : c.stage),
             c.completed_on ? shortDate(c.completed_on) : null,
             c.completed_in_cycle ? cycleNoteLabel(c.cycle_note) : null,
           ].filter(Boolean).join('\n');

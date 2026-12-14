@@ -51,6 +51,8 @@ export function CreatorsTable({ rows, second = 'manager' }) {
           const total = c.deliverables.length;
           const posted = c.deliverables.filter((d) => d.status === 'posted').length;
           const current = c.deliverables.filter((d) => !d.carried);
+          // Past cycles show the stage as it was at cycle end; say so if it was finished afterwards.
+          const later = Boolean(c.completed_on) && c.stage !== 'collaboration_complete';
           return (
             <tr key={c.engagement_id} className="transition-colors hover:bg-brand-soft/30">
               <td className={`${TD} font-medium text-ink`}>
@@ -61,7 +63,7 @@ export function CreatorsTable({ rows, second = 'manager' }) {
                       </td>
               <td className={`${TD} text-ink-secondary`}>{second === 'campaign' ? c.campaign_name : (c.manager_name ?? '—')}</td>
               <td className={TD}>
-                <Pill tone={stageTone(c.stage)}>{stageLabel(c.stage)}</Pill>
+                <Pill tone={later ? 'info' : stageTone(c.stage)}>{later ? 'Completed later' : stageLabel(c.stage)}</Pill>
                 {c.completed_on && <p className="mt-1 whitespace-nowrap text-2xs text-ink-tertiary">{dateLabel(c.completed_on)}</p>}
                 {c.completed_in_cycle && cycleNoteLabel(c.cycle_note) && (
                   <p className="mt-0.5 text-2xs font-medium text-amber-700">{cycleNoteLabel(c.cycle_note)}</p>

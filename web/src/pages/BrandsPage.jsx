@@ -224,7 +224,7 @@ function BrandDrawer({ brand, canEdit, managers, onClose, onSave }) {
 
         {canEdit && (
           <>
-            <Field label="Brand name">
+            <Field label="Brand name *">
               <input className="input-field" value={draft.brand_name} onChange={(e) => setField('brand_name', e.target.value)} />
             </Field>
             <Field label="Category">

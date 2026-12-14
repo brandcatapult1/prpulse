@@ -181,7 +181,7 @@ export function AddContactDrawer({ open, onClose, onSaved }) {
       >
         <div className="space-y-4">
           <label className="block text-2xs text-ink-secondary">
-            Full name
+            Full name *
             <input
               className={`input-field mt-1 ${submitted && !form.full_name.trim() ? 'input-error' : ''}`}
               value={form.full_name}
@@ -191,7 +191,7 @@ export function AddContactDrawer({ open, onClose, onSaved }) {
           </label>
 
           <label className="block text-2xs text-ink-secondary">
-            Mobile
+            Mobile *
             <div className={`mt-1 ${submitted && !mobileValid ? 'rounded-md ring-1 ring-red-500' : ''}`}>
               <MobileNumberField
                 countryCode={form.mobile_country_code}
@@ -260,6 +260,7 @@ export function AddContactDrawer({ open, onClose, onSaved }) {
             {submitted && !categoryValid && errText('Primary category is required')}
           </label>
 
+          <div className="text-2xs text-ink-secondary">Collaboration preference * (choose at least one)</div>
           <div className={`flex flex-wrap gap-4 ${submitted && !preferenceValid ? 'rounded-md ring-1 ring-red-500 p-1.5' : ''}`}>
             <label className="flex items-center gap-2 text-2xs text-ink-secondary">
               <input

@@ -276,7 +276,7 @@ export function TagsSettingsSection() {
       <Card className="!p-4">
         <form onSubmit={handleCreate} className="flex flex-wrap items-end gap-2">
           <label className="min-w-[12rem] flex-1 text-2xs text-ink-secondary">
-            Name
+            Name *
             <input
               className={`input-field mt-1 ${nameTried && !newName.trim() ? 'input-error' : ''}`}
               value={newName}

@@ -95,7 +95,7 @@ export function InConversationCardLogging({
     return (
       <LoggingPanel embedded={embedded}>
         <label className="block text-[11px] text-ink-secondary">
-          Retry on
+          Retry on *
           <input
             type="date"
             className={`input-field mt-1 w-full text-2xs ${tried && !retryDate ? 'input-error' : ''}`}
@@ -170,7 +170,7 @@ export function InConversationCardLogging({
     return (
       <LoggingPanel embedded={embedded}>
         <label className="block text-[11px] text-ink-secondary">
-          Next follow-up
+          Next follow-up *
           <input
             type="date"
             className={`input-field mt-1 w-full text-2xs ${tried && !followUpDate ? 'input-error' : ''}`}

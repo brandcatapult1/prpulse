@@ -105,19 +105,19 @@ export function deliverableProofEmphasis(type) {
   if (normalized === 'story') {
     return {
       linkLabel: 'Post link (optional)',
-      screenshotLabel: 'Screenshot — required',
+      screenshotLabel: 'Screenshot *',
       screenshotPrimary: true,
     };
   }
   if (normalized === 'reel' || normalized === 'carousel' || normalized === 'static_carousel_post') {
     return {
-      linkLabel: 'Post link — required',
+      linkLabel: 'Post link *',
       screenshotLabel: 'Screenshot (optional)',
       screenshotPrimary: false,
     };
   }
   return {
-    linkLabel: 'Post link or screenshot — one required',
+    linkLabel: 'Post link or screenshot * (one is enough)',
     screenshotLabel: 'Screenshot (optional)',
     screenshotPrimary: false,
   };

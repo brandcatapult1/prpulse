@@ -989,7 +989,7 @@ export function EngagementRecordPage() {
                 />
                 {statusPrompt === 'follow_up_date' && pendingStatusTransition && (
                   <div className="mt-3 rounded-lg border border-line bg-canvas px-3 py-3">
-                    <p className="text-2xs font-medium text-ink">Next follow-up date</p>
+                    <p className="text-2xs font-medium text-ink">Next follow-up date *</p>
                     <input
                       type="date"
                       className={`input-field mt-2 w-full ${triedSubmit && !statusFollowUpDraft ? 'input-error' : ''}`}
@@ -1018,7 +1018,7 @@ export function EngagementRecordPage() {
                 )}
                 {statusPrompt === 'drop_reason' && (
                   <div className="mt-3 rounded-lg border border-line bg-canvas px-3 py-3">
-                    <p className="text-2xs font-medium text-ink">Drop reason</p>
+                    <p className="text-2xs font-medium text-ink">Drop reason *</p>
                     <div className="mt-2 space-y-1">
                       {statusDropReasonOptions.map((o) => (
                         <button
@@ -1249,7 +1249,7 @@ export function EngagementRecordPage() {
                     </p>
                   </div>
                   <label className="block">
-                    <span className="text-2xs font-medium text-ink-tertiary">Agreed fee (this engagement)</span>
+                    <span className="text-2xs font-medium text-ink-tertiary">Agreed fee (this engagement){feeRule.frozen ? '' : ' *'}</span>
                     {feeRule.frozen ? (
                       <p className="mt-1 text-sm font-medium text-ink">{formatFee(engagement.agreed_fee)}</p>
                     ) : (
@@ -1581,7 +1581,7 @@ function ScheduledVisitOutcomes({
   if (step === 'cancelled_reason') {
     return (
       <div className="mt-4 w-full rounded-lg border border-line bg-canvas px-3 py-3">
-        <p className="text-2xs font-medium text-ink-secondary">Drop reason</p>
+        <p className="text-2xs font-medium text-ink-secondary">Drop reason *</p>
         <div className="mt-2 space-y-1">
           {DROP_REASON_OPTIONS.map((o) => (
             <button
@@ -1702,7 +1702,7 @@ function CollaborationReasonField({
   return (
     <div className={className}>
       <dt className="text-2xs font-medium uppercase tracking-wide text-ink-tertiary">
-        Collaboration reason
+        Collaboration reason{editable ? ' *' : ''}
         {!editable && <span className="ml-1 normal-case text-ink-tertiary">(locked)</span>}
       </dt>
       <dd className="mt-1.5">

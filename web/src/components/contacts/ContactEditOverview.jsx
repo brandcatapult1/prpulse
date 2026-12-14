@@ -67,7 +67,7 @@ export function ContactEditOverview({
       <GlassSectionCard title="Contact & classification">
         <dl className="grid gap-4 sm:grid-cols-2 text-sm">
           <ProfileField
-            label="Full name"
+            label="Full name *"
             editing={editing}
             value={contact.full_name}
             input={
@@ -84,7 +84,7 @@ export function ContactEditOverview({
             }
           />
           <ProfileField
-            label="Mobile"
+            label="Mobile *"
             editing={editing}
             value={contact.mobile_number ?? '—'}
             input={
@@ -177,6 +177,7 @@ export function ContactEditOverview({
 
       <GlassSectionCard title="Collaboration terms">
         <dl className="grid gap-4 sm:grid-cols-2 text-sm">
+          <p className="sm:col-span-2 text-2xs text-ink-secondary">Collaboration preference * (choose at least one)</p>
           <ProfileField
             label="Open to barter"
             editing={editing}

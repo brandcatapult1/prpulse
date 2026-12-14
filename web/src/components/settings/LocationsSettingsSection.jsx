@@ -33,11 +33,11 @@ function CountryAccordion({ country, cities, draft, onDraft, onAddCity, onRemove
           {editing ? (
             <div className="flex flex-wrap items-end gap-2">
               <label className="w-28 text-2xs text-ink-secondary">
-                Phone extension
+                Phone extension *
                 <input className="input-field mt-1" value={dialCode} onChange={(e) => setDialCode(e.target.value)} />
               </label>
               <label className="min-w-[10rem] flex-1 text-2xs text-ink-secondary">
-                Country name
+                Country name *
                 <input className="input-field mt-1" value={label} onChange={(e) => setLabel(e.target.value)} />
               </label>
               <button type="button" className="btn-primary" onClick={save}>Save</button>
@@ -202,7 +202,7 @@ export function LocationsSettingsSection() {
         <h3 className="text-sm font-medium text-ink">Add a country</h3>
         <form onSubmit={addCountry} className="mt-3 flex flex-wrap items-end gap-2">
           <label className="w-28 text-2xs text-ink-secondary">
-            Phone extension
+            Phone extension *
             <input
               className="input-field mt-1"
               value={dial}
@@ -212,7 +212,7 @@ export function LocationsSettingsSection() {
             />
           </label>
           <label className="min-w-[12rem] flex-1 text-2xs text-ink-secondary">
-            Country
+            Country *
             <input
               className="input-field mt-1"
               list="world-countries"

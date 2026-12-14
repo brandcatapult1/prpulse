@@ -994,7 +994,7 @@ export function CampaignQuickEditDrawer({
                   {pendingMove.logFirstOutreach ? 'First outreach' : 'Next follow-up'}
                 </SectionLabel>
                 <label className="block text-2xs text-ink-secondary">
-                  Follow-up date
+                  Follow-up date *
                   <input
                     type="date"
                     className={`input-field mt-1 h-8 w-full ${triedSubmit && !followUpDraft ? 'input-error' : ''}`}
@@ -1258,7 +1258,7 @@ export function CampaignQuickEditDrawer({
 
               {collabType === 'paid' && (
                 <label className="mt-2.5 block">
-                  <FieldLabel>Agreed fee (₹)</FieldLabel>
+                  <FieldLabel>Agreed fee (₹) *</FieldLabel>
                   <input
                     type="number"
                     min={0}
@@ -1272,7 +1272,7 @@ export function CampaignQuickEditDrawer({
 
               <div id="campaign-drawer-deliverables" className="mt-3 border-t border-line/60 pt-3">
                 <div className="flex items-baseline justify-between gap-2">
-                  <FieldLabel>Deliverables</FieldLabel>
+                  <FieldLabel>Deliverables{scheduleFlow ? ' *' : ''}</FieldLabel>
                   {totalUnits > 0 && (
                     <span className="text-[10px] text-ink-tertiary">
                       {postedUnits}/{totalUnits} posted

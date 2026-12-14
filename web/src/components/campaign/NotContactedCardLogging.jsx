@@ -54,7 +54,7 @@ export function NotContactedCardLogging({ engagement, onApply, onError }) {
     return (
       <LoggingPanel>
         <label className="block text-[11px] text-ink-secondary">
-          Follow-up date
+          Follow-up date *
           <input
             type="date"
             className={`input-field mt-1 w-full text-2xs ${tried && !followUpDate ? 'input-error' : ''}`}

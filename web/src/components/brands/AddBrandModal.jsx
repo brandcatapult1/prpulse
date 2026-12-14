@@ -75,7 +75,7 @@ export function AddBrandModal({ open, onClose, onCreated, managers = [] }) {
         )}
 
         <label className="block">
-          <span className="text-2xs font-medium text-ink-secondary">Brand name</span>
+          <span className="text-2xs font-medium text-ink-secondary">Brand name *</span>
           <input
             className={`input-field mt-1 ${submitted && !valid ? 'input-error' : ''}`}
             value={form.brand_name}

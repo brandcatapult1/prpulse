@@ -252,7 +252,7 @@ export function CampaignFormDrawer({ open, onClose, onCreated, campaign = null, 
         )}
 
         <label className="block">
-          <FieldLabel>Campaign name</FieldLabel>
+          <FieldLabel>Campaign name *</FieldLabel>
           <input
             className={`input-field mt-1 ${submitted && !form.campaign_name.trim() ? 'input-error' : ''}`}
             value={form.campaign_name}
@@ -264,7 +264,7 @@ export function CampaignFormDrawer({ open, onClose, onCreated, campaign = null, 
         </label>
 
         <label className="block">
-          <FieldLabel>Brand</FieldLabel>
+          <FieldLabel>Brand *</FieldLabel>
           {loading ? (
             <p className="mt-1 text-2xs text-ink-tertiary">Loading…</p>
           ) : brands.length === 0 ? (
@@ -298,7 +298,7 @@ export function CampaignFormDrawer({ open, onClose, onCreated, campaign = null, 
         </label>
 
         <div>
-          <FieldLabel>Campaign type</FieldLabel>
+          <FieldLabel>Campaign type{scheduleRequired ? ' *' : ''}</FieldLabel>
           <div className="mt-1 flex rounded-md border border-line/80 p-0.5">
             {CAMPAIGN_TYPES.map(({ value, label }) => (
               <button
@@ -322,7 +322,7 @@ export function CampaignFormDrawer({ open, onClose, onCreated, campaign = null, 
 
         <div className={isMonthly ? 'block' : 'grid grid-cols-2 gap-3'}>
           <label className="block">
-            <FieldLabel>Start date</FieldLabel>
+            <FieldLabel>Start date{scheduleRequired ? ' *' : ''}</FieldLabel>
             <input
               type="date"
               className={`input-field mt-1 ${submitted && startError ? 'input-error' : ''} ${startLock ? 'opacity-60' : ''}`}
@@ -335,7 +335,7 @@ export function CampaignFormDrawer({ open, onClose, onCreated, campaign = null, 
           </label>
           {!isMonthly && (
             <label className="block">
-              <FieldLabel>End date</FieldLabel>
+              <FieldLabel>End date{scheduleRequired ? ' *' : ''}</FieldLabel>
               <input
                 type="date"
                 className={`input-field mt-1 ${submitted && endError ? 'input-error' : ''} ${endLock ? 'opacity-60' : ''}`}
@@ -351,7 +351,7 @@ export function CampaignFormDrawer({ open, onClose, onCreated, campaign = null, 
         </div>
 
         <div>
-          <FieldLabel>Account managers</FieldLabel>
+          <FieldLabel>Account managers *</FieldLabel>
           <p className="mt-0.5 text-[10px] text-ink-tertiary">
             Who can see and run this campaign
           </p>
@@ -388,7 +388,7 @@ export function CampaignFormDrawer({ open, onClose, onCreated, campaign = null, 
 
         {isMonthly && (
           <label className="block">
-            <FieldLabel>Number of months</FieldLabel>
+            <FieldLabel>Number of months{monthsLock ? '' : ' *'}</FieldLabel>
             <p className="mt-0.5 text-[10px] text-ink-tertiary">
               How long this monthly retainer runs
             </p>
@@ -410,7 +410,7 @@ export function CampaignFormDrawer({ open, onClose, onCreated, campaign = null, 
         )}
 
         <label className="block">
-          <FieldLabel>{targetCollaborationsLabel(form.campaign_type)}</FieldLabel>
+          <FieldLabel>{targetCollaborationsLabel(form.campaign_type)} *</FieldLabel>
           <input
             type="number"
             min="0"

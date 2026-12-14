@@ -84,7 +84,7 @@ export function AddUserDrawer({ open, onClose, users, onSaved }) {
           </p>
 
           <label className="block text-2xs text-ink-secondary">
-            Full name
+            Full name *
             <input
               className={`input-field mt-1 ${submitted && !form.full_name.trim() ? 'input-error' : ''}`}
               value={form.full_name}
@@ -95,7 +95,7 @@ export function AddUserDrawer({ open, onClose, users, onSaved }) {
           </label>
 
           <label className="block text-2xs text-ink-secondary">
-            Email
+            Email *
             <input
               className={`input-field mt-1 ${submitted && !form.email.trim() ? 'input-error' : ''}`}
               type="email"

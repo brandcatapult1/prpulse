@@ -161,7 +161,7 @@ export async function loadPrProgressManagers(pool, onlyUserId = null, campaignId
      FROM campaign_managers cm
      JOIN campaigns cam ON cam.id = cm.campaign_id
      JOIN users u ON u.id = cm.user_id
-     WHERE cam.status <> 'archived' AND ${ownCampaignSql(1)}
+     WHERE u.is_active AND cam.status <> 'archived' AND ${ownCampaignSql(1)}
      GROUP BY u.id, u.full_name
      ORDER BY u.full_name`,
     [onlyUserId, campaignId],

@@ -118,6 +118,9 @@ export async function loadCampaignCreatorDeliverables(pool, campaignId, onlyUser
                  ELSE COALESCE(counted.in_viewed_cycle, false) END AS completed_in_cycle,
             CASE WHEN e.conversation_status = 'collaboration_complete'
                  THEN to_char(e.completed_at AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD') END AS completed_on,
+            COALESCE(e.conversation_status = 'collaboration_complete' AND $6::date <= $7::date
+                     AND (e.completed_at AT TIME ZONE 'Asia/Kolkata')::date >= $6::date
+                     AND NOT COALESCE(counted.in_viewed_cycle, false), false) AS completed_later,
             counted.note AS cycle_note,
             COALESCE((
               SELECT array_agg(t.name ORDER BY t.system_key)
@@ -455,7 +458,7 @@ export async function buildPrProgressPdf({ rows, cycleLabel, range = '', note = 
           const lines = current.length ? current.map(deliverableLine).join('\n') : '-';
           const posted = `${c.deliverables.filter((d) => d.status === 'posted').length}/${c.deliverables.length}`;
           const stage = [
-            c.completed_on && c.stage !== 'collaboration_complete'
+            c.completed_later
               ? 'Completed later'
               : STAGE_LABELS[c.stage] ?? (String(c.stage).startsWith('dropped') ? 'Dropped' : c.stage),
             c.completed_on ? shortDate(c.completed_on) : null,

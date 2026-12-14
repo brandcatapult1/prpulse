@@ -52,7 +52,7 @@ export function CreatorsTable({ rows, second = 'manager' }) {
           const posted = c.deliverables.filter((d) => d.status === 'posted').length;
           const current = c.deliverables.filter((d) => !d.carried);
           // Past cycles show the stage as it was at cycle end; say so if it was finished afterwards.
-          const later = Boolean(c.completed_on) && c.stage !== 'collaboration_complete';
+          const later = c.completed_later;
           return (
             <tr key={c.engagement_id} className="transition-colors hover:bg-brand-soft/30">
               <td className={`${TD} font-medium text-ink`}>
